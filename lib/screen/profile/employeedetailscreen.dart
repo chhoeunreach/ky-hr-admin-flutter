@@ -8,6 +8,7 @@ import 'package:flutter_translate/flutter_translate.dart';
 import 'package:get/get.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
+import 'package:cnattendance/widgets/app_cached_image.dart';
 
 class EmployeeDetailScreen extends StatefulWidget {
   const EmployeeDetailScreen({
@@ -100,10 +101,10 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
           bottomRight: Radius.circular(20),
         ),
         child: hasImage
-            ? Image.network(
+            ? AppCachedImage(
                 imageUrl,
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => fallback,
+                errorWidget: fallback,
               )
             : fallback,
       ),

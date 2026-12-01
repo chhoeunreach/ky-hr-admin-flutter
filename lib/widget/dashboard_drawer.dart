@@ -25,6 +25,8 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
 import 'package:cnattendance/utils/asset_permissions.dart';
+import 'package:cnattendance/widgets/app_cached_image.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 
 Color sidebarForeground(EnterpriseTheme enterprise) {
   final colors = enterprise.colors.gradientColors;
@@ -419,7 +421,7 @@ class DashboardDrawer extends StatelessWidget {
             radius: 25,
             backgroundColor: enterprise.primary.withValues(alpha: .12),
             backgroundImage:
-                avatarUrl.startsWith('http') ? NetworkImage(avatarUrl) : null,
+                avatarUrl.startsWith('http') ? CachedNetworkImageProvider(avatarUrl) : null,
             child: avatarUrl.startsWith('http')
                 ? null
                 : Text(
@@ -519,10 +521,10 @@ class DashboardDrawer extends StatelessWidget {
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(11),
-                  child: Image.network(
+                  child: AppCachedImage(
                     firstQrUri.toString(),
                     fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => const Icon(
+                    errorWidget: const Icon(
                       Icons.qr_code_2_rounded,
                       color: AppColors.black87,
                       size: 34,
@@ -981,10 +983,10 @@ class DashboardDrawer extends StatelessWidget {
       );
     }
 
-    return Image.network(
+    return AppCachedImage(
       uri.toString(),
       fit: BoxFit.contain,
-      errorBuilder: (_, __, ___) => Icon(
+      errorWidget: Icon(
         Icons.broken_image_outlined,
         color: AppColors.black54,
         size: size,

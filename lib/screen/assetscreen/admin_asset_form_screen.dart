@@ -13,6 +13,8 @@ import 'package:gallery_image_viewer/gallery_image_viewer.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
+import 'package:cnattendance/widgets/app_cached_image.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 
 class AdminAssetFormScreen extends StatefulWidget {
   final AdminAsset? asset;
@@ -969,14 +971,14 @@ class _AdminAssetFormScreenState extends State<AdminAssetFormScreen> {
                                   onTap: () {
                                     showImageViewer(
                                       context,
-                                      NetworkImage(url),
+                                      CachedNetworkImageProvider(url),
                                       swipeDismissible: true,
                                     );
                                   },
-                                  child: Image.network(
+                                  child: AppCachedImage(
                                     url,
                                     fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => Icon(
+                                    errorWidget: Icon(
                                       Icons.broken_image_outlined,
                                       color: theme.mutedText,
                                     ),

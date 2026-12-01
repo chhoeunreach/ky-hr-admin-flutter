@@ -6,6 +6,7 @@ import 'package:flutter_translate/flutter_translate.dart';
 import 'package:get/get.dart';
 import 'package:html/parser.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
+import 'package:cnattendance/widgets/app_cached_image.dart';
 
 class AwardDetailScreen extends StatelessWidget {
   @override
@@ -31,7 +32,7 @@ class AwardDetailScreen extends StatelessWidget {
               children: [
                 Center(
                   child: ClipOval(
-                    child: Image.network(
+                    child: AppCachedImage(
                       award.image,
                       height: 120,
                       width: 120,
@@ -188,7 +189,7 @@ class AwardDetailScreen extends StatelessWidget {
                         height: 15,
                       ),
                       if (award.awardImage.isNotEmpty)
-                        Image.network(award.awardImage)
+                        AppCachedImage(award.awardImage)
                     ],
                   ),
                 ),

@@ -1,5 +1,7 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cnattendance/model/attachment.dart';
 import 'package:cnattendance/screen/projectscreen/projectdetailscreen/projectdetailcontroller.dart';
+import 'package:cnattendance/widgets/app_cached_image.dart';
 import 'package:flutter/material.dart';
 import 'package:gallery_image_viewer/gallery_image_viewer.dart';
 import 'package:get/get.dart';
@@ -27,12 +29,12 @@ class ItemListBottom extends StatelessWidget {
           final attachment = attachments[index];
           return GestureDetector(
               onTap: () {
-                final imageProvider = Image.network(attachment.url).image;
+                final imageProvider = CachedNetworkImageProvider(attachment.url);
                 showImageViewer(context, imageProvider,
                     swipeDismissible: true, onViewerDismissed: () {});
               },
               child: Stack(children: [
-                Image.network(
+                AppCachedImage(
                   attachment.url,
                   width: double.infinity,
                   height: double.infinity,

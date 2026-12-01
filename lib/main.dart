@@ -219,6 +219,14 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     }
   }
 
+  /// Drop decoded images when the OS is under memory pressure. Disk caches
+  /// stay intact so the next display re-renders from storage, not the network.
+  @override
+  void didHaveMemoryPressure() {
+    imageCache.clear();
+    imageCache.clearLiveImages();
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);

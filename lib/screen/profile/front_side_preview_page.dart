@@ -12,6 +12,7 @@ import 'package:flutter_translate/flutter_translate.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 
 class FrontSidePreviewPage extends StatefulWidget {
   static const String routeName = '/front-side-preview';
@@ -788,7 +789,7 @@ class _NetworkOrAssetImage extends StatelessWidget {
     }
 
     return Image(
-      image: NetworkImage(url),
+      image: CachedNetworkImageProvider(url),
       fit: fit,
       errorBuilder: (context, error, stackTrace) {
         return Image.asset(fallbackAsset, fit: fit);

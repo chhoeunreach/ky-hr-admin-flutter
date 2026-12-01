@@ -1,4 +1,5 @@
 import 'package:cnattendance/utils/constant.dart';
+import 'package:cnattendance/widgets/app_cached_image.dart';
 import 'package:flutter/material.dart';
 import 'package:cnattendance/core/ky_security/ky_http.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -45,30 +46,24 @@ class ChatImageBubble extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(18),
-        child: Image.network(
+        child: AppCachedImage(
           trimmedUrl,
           width: maxWidth,
           height: imageHeight,
           fit: BoxFit.cover,
-          loadingBuilder: (context, child, loadingProgress) {
-            if (loadingProgress == null) {
-              return child;
-            }
-
-            return Container(
-              width: maxWidth,
-              height: imageHeight,
-              color: AppColors.customFF14264C,
-              child: const Center(
-                child: SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
+          placeholder: Container(
+            width: maxWidth,
+            height: imageHeight,
+            color: AppColors.customFF14264C,
+            child: const Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
               ),
-            );
-          },
-          errorBuilder: (_, __, ___) => Container(
+            ),
+          ),
+          errorWidget: Container(
             width: maxWidth,
             height: 120,
             color: AppColors.customFF14264C,

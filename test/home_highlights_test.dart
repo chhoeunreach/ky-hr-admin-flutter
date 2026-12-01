@@ -344,8 +344,10 @@ void main() {
         preferences: _Prefs(),
         client: MockClient((request) async {
           final second = request.url.queryParameters['page'] == '2';
+          // 500 (not 503): KyHttp retries 502/503/504, which would heal this
+          // one-shot failure into a success before the error UI can appear.
           if (second && ++secondPageAttempts == 1)
-            return http.Response('{"message":"Connection interrupted"}', 503);
+            return http.Response('{"message":"Connection interrupted"}', 500);
           return http.Response(
               jsonEncode({
                 'data': second

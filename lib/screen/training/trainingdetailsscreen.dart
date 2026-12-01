@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:readmore/readmore.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
+import 'package:cnattendance/widgets/app_cached_image.dart';
 
 class TrainingDetailScreen extends StatelessWidget {
   final model = Get.put(TrainingDetailController());
@@ -442,7 +443,7 @@ class TrainingDetailScreen extends StatelessWidget {
                           height: 10,
                         ),
                       if (training.certificate.isNotEmpty)
-                        Image.network(
+                        AppCachedImage(
                           training.certificate,
                           height: 300,
                         ),

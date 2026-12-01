@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
+import 'package:cnattendance/widgets/app_cached_image.dart';
 
 class AdminChatThreadScreen extends StatelessWidget {
   const AdminChatThreadScreen({super.key});
@@ -40,12 +41,12 @@ class AdminChatThreadScreen extends StatelessWidget {
     }
 
     return ClipOval(
-      child: Image.network(
+      child: AppCachedImage(
         imageUrl,
         width: size,
         height: size,
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => Container(
+        errorWidget: Container(
           width: size,
           height: size,
           decoration: const BoxDecoration(

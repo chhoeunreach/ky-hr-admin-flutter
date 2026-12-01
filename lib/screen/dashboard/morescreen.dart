@@ -44,6 +44,7 @@ import 'package:cnattendance/widget/headerprofile.dart';
 import 'package:cnattendance/widgets/theme_selector.dart';
 import 'package:cnattendance/widget/premium_background.dart';
 import 'package:cnattendance/widget/server_status_tile.dart';
+import 'package:cnattendance/widget/storage_cache_tile.dart';
 import 'package:flutter/material.dart';
 import 'package:cnattendance/widget/morescreen/services.dart';
 import 'package:flutter_translate/flutter_translate.dart';
@@ -407,6 +408,7 @@ class MoreScreenState extends State<MoreScreen> {
                     Services(translate('more_screen.links'), Icons.link,
                         const LinkListScreen()),
                   const ServerStatusTile(),
+                  const StorageCacheTile(),
                   Services(translate('more_screen.about_us'), Icons.info,
                       AboutScreen('about-us')),
                   Services(translate('more_screen.terms_and_conditions'),

@@ -10,6 +10,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:gallery_image_viewer/gallery_image_viewer.dart';
 import 'package:get/get.dart';
+import 'package:cnattendance/widgets/app_cached_image.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 
 class AdminAssetDetailScreen extends StatefulWidget {
   final int assetId;
@@ -247,14 +249,14 @@ class _AdminAssetDetailScreenState extends State<AdminAssetDetailScreen> {
                           onTap: () {
                             showImageViewer(
                               context,
-                              NetworkImage(currentUrl),
+                              CachedNetworkImageProvider(currentUrl),
                               swipeDismissible: true,
                             );
                           },
-                          child: Image.network(
+                          child: AppCachedImage(
                             currentUrl,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => Center(
+                            errorWidget: Center(
                               child: Icon(Icons.inventory_2_outlined, size: 64, color: enterprise.mutedText),
                             ),
                           ),
@@ -332,10 +334,10 @@ class _AdminAssetDetailScreenState extends State<AdminAssetDetailScreen> {
                             ),
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(10),
-                              child: Image.network(
+                              child: AppCachedImage(
                                 allImages[idx],
                                 fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => Icon(
+                                errorWidget: Icon(
                                   Icons.broken_image_outlined,
                                   size: 20,
                                   color: enterprise.mutedText,
@@ -453,12 +455,12 @@ class _AdminAssetDetailScreenState extends State<AdminAssetDetailScreen> {
                   child: a.assignedTo!.avatar != null &&
                           a.assignedTo!.avatar!.isNotEmpty
                       ? ClipOval(
-                          child: Image.network(
+                          child: AppCachedImage(
                             a.assignedTo!.avatar!,
                             width: 48,
                             height: 48,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => const Icon(
+                            errorWidget: const Icon(
                                 Icons.person,
                                 color: AppColors.white),
                           ),

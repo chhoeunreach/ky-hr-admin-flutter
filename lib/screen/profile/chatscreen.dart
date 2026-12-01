@@ -13,6 +13,7 @@ import 'package:flutter_translate/flutter_translate.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
+import 'package:cnattendance/widgets/app_cached_image.dart';
 
 class ChatScreen extends StatelessWidget {
   const ChatScreen({super.key});
@@ -48,12 +49,12 @@ class ChatScreen extends StatelessWidget {
     }
 
     return ClipOval(
-      child: Image.network(
+      child: AppCachedImage(
         imageUrl,
         width: size,
         height: size,
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => Container(
+        errorWidget: Container(
           width: size,
           height: size,
           decoration: const BoxDecoration(

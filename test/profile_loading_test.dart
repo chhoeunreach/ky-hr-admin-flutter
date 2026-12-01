@@ -115,8 +115,10 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     var calls = 0;
+    // 500 (not 503): KyHttp retries 502/503/504, which would heal this
+    // one-shot failure into a success before the Retry UI can appear.
     final client = MockClient((_) async => ++calls == 1
-        ? http.Response('{"message":"Offline"}', 503)
+        ? http.Response('{"message":"Offline"}', 500)
         : _response());
     final provider =
         ProfileProvider(preferences: _Preferences(), client: client);

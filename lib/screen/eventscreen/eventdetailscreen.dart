@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_translate/flutter_translate.dart';
 import 'package:get/get.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
+import 'package:cnattendance/widgets/app_cached_image.dart';
 
 class EventDetailScreen extends StatelessWidget {
   final Event event;
@@ -33,7 +34,7 @@ class EventDetailScreen extends StatelessWidget {
                   if (event.image.isNotEmpty)
                     ClipRRect(
                         borderRadius: BorderRadius.circular(15),
-                        child: Image.network(
+                        child: AppCachedImage(
                           event.image,
                           width: double.infinity,
                           height: 200,

@@ -13,6 +13,7 @@ import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 
 class CreateGroupScreen extends StatefulWidget {
   @override
@@ -493,7 +494,7 @@ class _ContactTile extends StatelessWidget {
         radius: 20,
         backgroundColor: AppColors.white12,
         backgroundImage:
-            contact.avatar.isNotEmpty ? NetworkImage(contact.avatar) : null,
+            contact.avatar.isNotEmpty ? CachedNetworkImageProvider(contact.avatar) : null,
         child: contact.avatar.isEmpty
             ? Icon(Icons.person, color: AppColors.white38, size: 22)
             : null,

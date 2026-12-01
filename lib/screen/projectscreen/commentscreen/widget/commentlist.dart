@@ -7,6 +7,7 @@ import 'package:flutter_translate/flutter_translate.dart';
 import 'package:get/get.dart';
 import 'package:html/parser.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
+import 'package:cnattendance/widgets/app_cached_image.dart';
 
 class CommentList extends StatelessWidget {
   @override
@@ -37,7 +38,7 @@ class CommentList extends StatelessWidget {
                 children: [
                   ClipRRect(
                       borderRadius: BorderRadius.circular(20),
-                      child: Image.network(
+                      child: AppCachedImage(
                         comment.avatar,
                         width: 40,
                         height: 40,
@@ -182,7 +183,7 @@ class CommentList extends StatelessWidget {
                                   children: [
                                     ClipRRect(
                                         borderRadius: BorderRadius.circular(15),
-                                        child: Image.network(
+                                        child: AppCachedImage(
                                           reply.avatar,
                                           width: 30,
                                           height: 30,

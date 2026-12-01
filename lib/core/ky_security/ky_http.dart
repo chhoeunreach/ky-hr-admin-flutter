@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,27 +11,52 @@ import 'package:flutter/foundation.dart';
 /// Drop-in top-level HTTP helpers for authenticated, buffered API calls.
 /// Multipart streaming must use a separate streaming-signing implementation.
 class KyHttp {
-  static Future<http.Response> get(Uri url, {Map<String, String>? headers}) =>
-      _send('GET', url, headers: headers);
+  /// Default per-attempt deadline for buffered requests. Callers can override
+  /// per request; streaming uploads keep their own call-site timeouts.
+  static const Duration defaultTimeout = Duration(seconds: 30);
+
+  /// Retries for idempotent requests: initial attempt plus two more.
+  static const int _maxAttempts = 3;
+  static const List<Duration> _retryDelays = [
+    Duration(milliseconds: 300),
+    Duration(milliseconds: 900),
+  ];
+
+  static Future<http.Response> get(Uri url,
+          {Map<String, String>? headers, Duration? timeout}) =>
+      _send('GET', url, headers: headers, timeout: timeout);
 
   static Future<http.Response> post(Uri url,
-          {Map<String, String>? headers, Object? body, Encoding? encoding}) =>
-      _send('POST', url, headers: headers, body: body, encoding: encoding);
+          {Map<String, String>? headers,
+          Object? body,
+          Encoding? encoding,
+          Duration? timeout}) =>
+      _send('POST', url,
+          headers: headers, body: body, encoding: encoding, timeout: timeout);
 
   static Future<http.Response> put(Uri url,
-          {Map<String, String>? headers, Object? body, Encoding? encoding}) =>
-      _send('PUT', url, headers: headers, body: body, encoding: encoding);
+          {Map<String, String>? headers,
+          Object? body,
+          Encoding? encoding,
+          Duration? timeout}) =>
+      _send('PUT', url,
+          headers: headers, body: body, encoding: encoding, timeout: timeout);
 
   static Future<http.Response> patch(Uri url,
-          {Map<String, String>? headers, Object? body, Encoding? encoding}) =>
-      _send('PATCH', url, headers: headers, body: body, encoding: encoding);
+          {Map<String, String>? headers,
+          Object? body,
+          Encoding? encoding,
+          Duration? timeout}) =>
+      _send('PATCH', url,
+          headers: headers, body: body, encoding: encoding, timeout: timeout);
 
   static Future<http.Response> delete(Uri url,
-          {Map<String, String>? headers, Object? body, Encoding? encoding}) =>
-      _send('DELETE', url, headers: headers, body: body, encoding: encoding);
+          {Map<String, String>? headers, Object? body, Duration? timeout}) =>
+      _send('DELETE', url, headers: headers, body: body, timeout: timeout);
 
-  static Future<http.Response> head(Uri url, {Map<String, String>? headers}) =>
-      _send('HEAD', url, headers: headers);
+  static Future<http.Response> head(Uri url,
+          {Map<String, String>? headers, Duration? timeout}) =>
+      _send('HEAD', url, headers: headers, timeout: timeout);
 
   /// Signs logout when the device session is usable, but still lets an
   /// authenticated blocked/revoked user revoke their Passport token. Laravel
@@ -59,34 +85,68 @@ class KyHttp {
       authenticatedApi:
           (requestHeaders['Authorization'] ?? '').startsWith('Bearer '),
     );
-    final response = await selectedClient.get(url, headers: requestHeaders);
+    final response = await selectedClient
+        .get(url, headers: requestHeaders)
+        .timeout(defaultTimeout);
     KySecurityManager.shared.handleProtectedApiStatus(response.statusCode);
     return response;
   }
 
   static Future<http.Response> getWithClient(http.Client client, Uri url,
-          {Map<String, String>? headers}) =>
-      _send('GET', url, headers: headers, client: client);
+          {Map<String, String>? headers, Duration? timeout}) =>
+      _send('GET', url, headers: headers, client: client, timeout: timeout);
 
   static Future<http.Response> postWithClient(http.Client client, Uri url,
-          {Map<String, String>? headers, Object? body, Encoding? encoding}) =>
+          {Map<String, String>? headers,
+          Object? body,
+          Encoding? encoding,
+          Duration? timeout}) =>
       _send('POST', url,
-          headers: headers, body: body, encoding: encoding, client: client);
+          headers: headers,
+          body: body,
+          encoding: encoding,
+          client: client,
+          timeout: timeout);
 
   static Future<http.Response> putWithClient(http.Client client, Uri url,
-          {Map<String, String>? headers, Object? body, Encoding? encoding}) =>
+          {Map<String, String>? headers,
+          Object? body,
+          Encoding? encoding,
+          Duration? timeout}) =>
       _send('PUT', url,
-          headers: headers, body: body, encoding: encoding, client: client);
+          headers: headers,
+          body: body,
+          encoding: encoding,
+          client: client,
+          timeout: timeout);
 
   static Future<http.Response> patchWithClient(http.Client client, Uri url,
-          {Map<String, String>? headers, Object? body, Encoding? encoding}) =>
+          {Map<String, String>? headers,
+          Object? body,
+          Encoding? encoding,
+          Duration? timeout}) =>
       _send('PATCH', url,
-          headers: headers, body: body, encoding: encoding, client: client);
+          headers: headers,
+          body: body,
+          encoding: encoding,
+          client: client,
+          timeout: timeout);
 
   static Future<http.Response> deleteWithClient(http.Client client, Uri url,
-          {Map<String, String>? headers, Object? body, Encoding? encoding}) =>
+          {Map<String, String>? headers,
+          Object? body,
+          Encoding? encoding,
+          Duration? timeout}) =>
       _send('DELETE', url,
-          headers: headers, body: body, encoding: encoding, client: client);
+          headers: headers,
+          body: body,
+          encoding: encoding,
+          client: client,
+          timeout: timeout);
+
+  static Future<http.Response> headWithClient(http.Client client, Uri url,
+          {Map<String, String>? headers, Duration? timeout}) =>
+      _send('HEAD', url, headers: headers, client: client, timeout: timeout);
 
   /// Applies the signing policy to an existing buffered request while
   /// preserving the caller's configured HTTP transport.
@@ -195,6 +255,61 @@ class KyHttp {
   }
 
   static Future<http.Response> _send(
+    String method,
+    Uri url, {
+    Map<String, String>? headers,
+    Object? body,
+    Encoding? encoding,
+    http.Client? client,
+    Duration? timeout,
+  }) async {
+    // GET/HEAD are idempotent: transient transport failures and gateway errors
+    // are retried with backoff. Everything else runs exactly once.
+    final retryableMethod = method == 'GET' || method == 'HEAD';
+    final maxAttempts = retryableMethod ? _maxAttempts : 1;
+    final effectiveTimeout = timeout ?? defaultTimeout;
+    final deadline = DateTime.now().add(effectiveTimeout);
+
+    for (var attempt = 0;; attempt++) {
+      if (attempt > 0) {
+        await Future.delayed(_retryDelays[attempt - 1]);
+      }
+      // Retries share one deadline so a hanging server costs the caller the
+      // same total time it did before, not one full timeout per attempt.
+      final remaining = deadline.difference(DateTime.now());
+      if (remaining <= Duration.zero) {
+        throw TimeoutException('HTTP $method timed out', effectiveTimeout);
+      }
+      try {
+        final response = await _sendOnce(
+          method,
+          url,
+          headers: headers,
+          body: body,
+          encoding: encoding,
+          client: client,
+        ).timeout(remaining);
+        final canRetry = retryableMethod &&
+            attempt < maxAttempts - 1 &&
+            _isRetryableStatus(response.statusCode);
+        if (canRetry) continue;
+        return response;
+      } on TimeoutException {
+        if (!retryableMethod || attempt >= maxAttempts - 1) rethrow;
+      } on SocketException {
+        if (!retryableMethod || attempt >= maxAttempts - 1) rethrow;
+      } on http.ClientException {
+        if (!retryableMethod || attempt >= maxAttempts - 1) rethrow;
+      }
+    }
+  }
+
+  static bool _isRetryableStatus(int statusCode) =>
+      statusCode == 502 || statusCode == 503 || statusCode == 504;
+
+  /// One signed attempt. Security denials are synthesized as HTTP 423 here so
+  /// the retry loop above never re-sends a denied request.
+  static Future<http.Response> _sendOnce(
     String method,
     Uri url, {
     Map<String, String>? headers,

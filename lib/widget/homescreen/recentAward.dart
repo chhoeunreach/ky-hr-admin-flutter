@@ -8,6 +8,7 @@ import 'package:flutter_translate/flutter_translate.dart';
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
+import 'package:cnattendance/widgets/app_cached_image.dart';
 
 class RecentAward extends StatelessWidget {
   @override
@@ -104,7 +105,7 @@ class RecentAward extends StatelessWidget {
                                 ),
                                 padding: const EdgeInsets.all(3),
                                 child: ClipOval(
-                                  child: Image.network(
+                                  child: AppCachedImage(
                                     award.image,
                                     width: 34,
                                     height: 34,

@@ -15,6 +15,8 @@ import 'package:intl/intl.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
+import 'package:cnattendance/widgets/app_cached_image.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 
 class GroupChatScreen extends StatefulWidget {
   final int groupId;
@@ -76,7 +78,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                     radius: 18,
                     backgroundColor: AppColors.white12,
                     backgroundImage: group?.avatar != null
-                        ? NetworkImage(group!.avatar!)
+                        ? CachedNetworkImageProvider(group!.avatar!)
                         : null,
                     child: group?.avatar == null
                         ? const Icon(Icons.group,
@@ -345,12 +347,12 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
           children: [
             InteractiveViewer(
               child: Center(
-                child: Image.network(
+                child: AppCachedImage(
                   url,
                   fit: BoxFit.contain,
                   width: double.infinity,
                   height: double.infinity,
-                  errorBuilder: (_, __, ___) => const Icon(Icons.broken_image,
+                  errorWidget: const Icon(Icons.broken_image,
                       color: AppColors.white54, size: 64),
                 ),
               ),
@@ -578,7 +580,7 @@ class _MessageBubble extends StatelessWidget {
                     radius: 14,
                     backgroundColor: AppColors.white12,
                     backgroundImage: message.senderAvatar != null
-                        ? NetworkImage(message.senderAvatar!)
+                        ? CachedNetworkImageProvider(message.senderAvatar!)
                         : null,
                     child: message.senderAvatar == null
                         ? const Icon(Icons.person,

@@ -71,7 +71,7 @@ Uri communityVideoPlaybackUri(Uri original, String? playbackUrl) {
 ImageProvider<Object>? communityAvatarImage(String? url, {int pixels = 96}) {
   final value = (url ?? '').trim();
   if (value.isEmpty) return null;
-  return ResizeImage.resizeIfNeeded(pixels, pixels, NetworkImage(value));
+  return ResizeImage.resizeIfNeeded(pixels, pixels, CachedNetworkImageProvider(value));
 }
 
 class CommunityMedia extends StatelessWidget {

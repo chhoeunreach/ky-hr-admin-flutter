@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_translate/flutter_translate.dart';
 import 'package:get/get.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
+import 'package:cnattendance/widgets/app_cached_image.dart';
 
 class TeamBottomSheet extends StatelessWidget {
   final List<Member> leaders;
@@ -89,7 +90,7 @@ class TeamBottomSheet extends StatelessWidget {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(25),
-              child: Image.network(
+              child: AppCachedImage(
                 member.image,
                 width: 50,
                 height: 50,

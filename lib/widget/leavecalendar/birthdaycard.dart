@@ -2,6 +2,7 @@ import 'package:cnattendance/widget/buttonborder.dart';
 import 'package:flutter/material.dart';
 import 'package:html/parser.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
+import 'package:cnattendance/widgets/app_cached_image.dart';
 
 class BirthdayCard extends StatelessWidget {
   final int id;
@@ -30,7 +31,7 @@ class BirthdayCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.all(8),
               child: ClipOval(
-                  child: Image.network(
+                  child: AppCachedImage(
                 image,
                 width: 60,
                 height: 60,

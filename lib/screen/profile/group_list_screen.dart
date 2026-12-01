@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 
 class GroupListScreen extends StatefulWidget {
   @override
@@ -262,7 +263,7 @@ class _GroupTile extends StatelessWidget {
                 radius: 26,
                 backgroundColor: AppColors.white12,
                 backgroundImage:
-                    group.avatar != null ? NetworkImage(group.avatar!) : null,
+                    group.avatar != null ? CachedNetworkImageProvider(group.avatar!) : null,
                 child: group.avatar == null
                     ? const Icon(Icons.group,
                         size: 26, color: AppColors.white54)

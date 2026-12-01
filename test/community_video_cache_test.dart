@@ -194,4 +194,29 @@ void main() {
     expect(await cache.playbackUri(source.replace(query: 'signed=secret')),
         source.replace(query: 'signed=secret'));
   });
+
+  test('sizeBytes reports cached bytes and clear empties the cache',
+      () async {
+    expect(await cache.sizeBytes(), 0);
+    final local = await cache.playbackUri(source);
+    await get(local.resolve('144_00000.ts'));
+    await get(local.resolve('144_00001.ts'));
+    await cache.flush();
+    expect(await cache.sizeBytes(), greaterThan(0));
+
+    await cache.clear();
+
+    expect(await cache.sizeBytes(), 0);
+    expect(await directory.list().toList(), isEmpty);
+    // The local server stays usable after a clear.
+    expect(await get(local.resolve('144_00000.ts')), List.filled(4096, 1));
+    expect(requests['144_00000.ts'], 2);
+  });
+
+  test('sizeBytes returns 0 when the directory is unavailable', () async {
+    await cache.close();
+    cache = CommunityVideoCache(
+        directory: Directory('${directory.path}/missing-subdir'));
+    expect(await cache.sizeBytes(), 0);
+  });
 }

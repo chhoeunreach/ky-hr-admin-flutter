@@ -29,6 +29,7 @@ class CommunityVideoCache {
   Future<void>? _starting;
   Future<void>? _trimming;
   bool _closed = false;
+  bool _legacyCleanupDone = false;
 
   static bool _fileName(String name) =>
       RegExp(r'^(?:master|[0-9]+)\.m3u8$|^[0-9]+_[0-9]+\.ts$').hasMatch(name);
@@ -53,13 +54,75 @@ class CommunityVideoCache {
   }
 
   Future<void> _start() async {
-    _directory ??= Directory(
-        '${(await getTemporaryDirectory()).path}/hrky-video-cache-v1');
-    await _directory!.create(recursive: true);
+    final directory = await _resolveDirectory();
+    await directory.create(recursive: true);
+    unawaited(_removeLegacyTempCache());
     if (_closed) return;
     _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     _server!.listen((request) => unawaited(_serve(request)));
     unawaited(_trim());
+  }
+
+  /// Resolves the bounded cache directory without starting the local server so
+  /// storage settings can measure or clear the cache before any playback.
+  Future<Directory> _resolveDirectory() async {
+    if (_directory != null) return _directory!;
+    final base = await getApplicationSupportDirectory();
+    _directory = Directory('${base.path}/hrky-video-cache-v2');
+    return _directory!;
+  }
+
+  /// The cache used to live in the temp directory, which the OS may purge at
+  /// any time. Drop leftovers from that location once we have moved to the
+  /// application-support directory.
+  Future<void> _removeLegacyTempCache() async {
+    if (_legacyCleanupDone) return;
+    _legacyCleanupDone = true;
+    try {
+      final legacy =
+          Directory('${(await getTemporaryDirectory()).path}/hrky-video-cache-v1');
+      if (await legacy.exists()) await legacy.delete(recursive: true);
+    } catch (_) {
+      /* Best effort: a stale temp copy must never break playback. */
+    }
+  }
+
+  /// Bytes currently occupied by cached playlists and segments.
+  Future<int> sizeBytes() async {
+    try {
+      final directory = await _resolveDirectory();
+      var total = 0;
+      await for (final entry in directory.list(followLinks: false)) {
+        if (entry is File) {
+          try {
+            total += (await entry.stat()).size;
+          } on FileSystemException {
+            /* Raced with a trim or an in-flight rename. */
+          }
+        }
+      }
+      return total;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// Deletes every cached byte while keeping the local server usable; the next
+  /// playback simply re-downloads from the network.
+  Future<void> clear() async {
+    try {
+      final directory = await _resolveDirectory();
+      await for (final entry in directory.list(followLinks: false)) {
+        if (entry is! File) continue;
+        try {
+          await entry.delete();
+        } on FileSystemException {
+          /* Already gone or held by an in-flight download. */
+        }
+      }
+    } catch (_) {
+      /* An unavailable cache must never interrupt the app. */
+    }
   }
 
   Uri _local(String id, String name) => Uri(

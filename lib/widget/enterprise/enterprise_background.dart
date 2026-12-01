@@ -8,6 +8,7 @@ import 'package:cnattendance/theme/royal_colors.dart';
 import 'package:cnattendance/theme/royal_blue_day_theme.dart';
 import 'package:cnattendance/theme/enterprise_theme.dart';
 import 'package:cnattendance/theme/theme_provider.dart';
+import 'package:cnattendance/widgets/app_cached_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
@@ -78,20 +79,20 @@ class _PremiumBackgroundState extends State<PremiumBackground> {
             fit: BoxFit.cover,
             excludeFromSemantics: true,
           )
-        : Image.network(
+        : AppCachedImage(
             url,
             alignment: Alignment.center,
             fit: BoxFit.cover,
-            excludeFromSemantics: true,
-            gaplessPlayback: true,
-            errorBuilder: (context, error, stackTrace) {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted && !_serverBackgroundFailed) {
-                  setState(() => _serverBackgroundFailed = true);
-                }
-              });
-              return const SizedBox.shrink();
-            },
+            keepOldImageOnUrlChange: true,
+            errorWidget: _ServerBackgroundFallback(
+              onFailed: () {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted && !_serverBackgroundFailed) {
+                    setState(() => _serverBackgroundFailed = true);
+                  }
+                });
+              },
+            ),
           );
     return _imageBackground(image);
   }
@@ -199,6 +200,19 @@ class _PremiumBackgroundState extends State<PremiumBackground> {
         widget.child,
       ],
     );
+  }
+}
+
+/// Reports a failed server-background load exactly once, then renders nothing.
+class _ServerBackgroundFallback extends StatelessWidget {
+  const _ServerBackgroundFallback({required this.onFailed});
+
+  final VoidCallback onFailed;
+
+  @override
+  Widget build(BuildContext context) {
+    onFailed();
+    return const SizedBox.shrink();
   }
 }
 

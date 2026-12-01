@@ -14,6 +14,7 @@ import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 
 class GroupInfoScreen extends StatefulWidget {
   final int groupId;
@@ -351,7 +352,7 @@ class _AddMembersDialogState extends State<AddMembersDialog> {
                               radius: 18,
                               backgroundColor: AppColors.white12,
                               backgroundImage: c.avatar.isNotEmpty
-                                  ? NetworkImage(c.avatar)
+                                  ? CachedNetworkImageProvider(c.avatar)
                                   : null,
                               child: c.avatar.isEmpty
                                   ? const Icon(Icons.person,
@@ -467,7 +468,7 @@ class _HeaderSection extends StatelessWidget {
               radius: 48,
               backgroundColor: AppColors.white12,
               backgroundImage:
-                  group.avatar != null ? NetworkImage(group.avatar!) : null,
+                  group.avatar != null ? CachedNetworkImageProvider(group.avatar!) : null,
               child: group.avatar == null
                   ? const Icon(Icons.group, size: 44, color: AppColors.white54)
                   : null,
@@ -634,7 +635,7 @@ class _MemberTile extends StatelessWidget {
           radius: 18,
           backgroundColor: AppColors.white12,
           backgroundImage:
-              member.avatar != null ? NetworkImage(member.avatar!) : null,
+              member.avatar != null ? CachedNetworkImageProvider(member.avatar!) : null,
           child: member.avatar == null
               ? const Icon(Icons.person, color: AppColors.white54, size: 18)
               : null,

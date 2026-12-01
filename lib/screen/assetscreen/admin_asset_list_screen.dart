@@ -5,6 +5,7 @@ import 'package:cnattendance/theme/enterprise_theme.dart';
 import 'package:cnattendance/widget/radialDecoration.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:cnattendance/widgets/app_cached_image.dart';
 
 class AdminAssetListScreen extends StatelessWidget {
   const AdminAssetListScreen({super.key});
@@ -332,10 +333,10 @@ class AdminAssetListScreen extends StatelessWidget {
                   height: 54,
                   color: enterprise.isDark ? AppColors.white12 : const Color(0xFFF1F5F9),
                   child: asset.imageUrl != null && asset.imageUrl!.isNotEmpty
-                      ? Image.network(
+                      ? AppCachedImage(
                           asset.imageUrl!,
                           fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => Icon(
+                          errorWidget: Icon(
                             Icons.inventory_2_outlined,
                             color: enterprise.mutedText,
                             size: 28,

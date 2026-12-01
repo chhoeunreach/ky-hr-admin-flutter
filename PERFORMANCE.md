@@ -11,7 +11,9 @@ Targets: sustained **60 FPS** scrolling on mid-range Android/iOS and **120 FPS**
 - Saved scroll offset per user, restored after the first frame has layout.
 - Only the most-visible video autoplays; playback pauses while scrolling or when the tile leaves the viewport.
 - Thumbnail-first video tiles; HLS segments use a bounded on-device cache.
-- Image decode widths are capped to the display width and image cache is trimmed on memory pressure.
+- Image decode widths are capped to the display width; decoded images are evicted from memory on OS memory pressure (`didHaveMemoryPressure`), while disk caches stay warm.
+- Buffered API calls share a 30 s deadline with automatic GET/HEAD retries (up to 3 attempts, 300/900 ms backoff, one shared budget) so transient network blips recover without stacking full timeouts.
+- Remote images go through one shared cached widget (`AppCachedImage`) backed by `DefaultCacheManager`, and the More screen exposes a Clear Cache action for image + video disk caches.
 - Large feed JSON responses are decoded on a background isolate.
 - Reactions update optimistically and roll back on API failure.
 

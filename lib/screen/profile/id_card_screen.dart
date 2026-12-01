@@ -11,6 +11,7 @@ import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
+import 'package:cnattendance/widgets/app_cached_image.dart';
 
 class IdCardScreen extends StatefulWidget {
   static const String routeName = '/my-id-card';
@@ -596,10 +597,10 @@ class _QrTile extends StatelessWidget {
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: borderColor, width: 3),
               ),
-              child: Image.network(
+              child: AppCachedImage(
                 url,
                 fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) => const Icon(
+                errorWidget: const Icon(
                   Icons.qr_code_2_rounded,
                   color: _KyCard.navy,
                   size: 62,

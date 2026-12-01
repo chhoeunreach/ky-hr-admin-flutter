@@ -14,6 +14,7 @@ import 'package:cnattendance/provider/profileprovider.dart';
 import 'package:nepali_date_picker/nepali_date_picker.dart' as picker;
 import 'package:flutter/foundation.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 
 class EditProfileScreen extends StatefulWidget {
   static const String routeName = '/editprofile';
@@ -239,7 +240,7 @@ class EditProfileScreenState extends State<EditProfileScreen> {
                               decoration: BoxDecoration(
                                   image: DecorationImage(
                                       fit: BoxFit.cover,
-                                      image: NetworkImage(profile.avatar))),
+                                      image: CachedNetworkImageProvider(profile.avatar))),
                               alignment: Alignment.bottomCenter,
                               child: Container(
                                 width: double.infinity,
