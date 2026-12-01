@@ -71,7 +71,12 @@ class _InternalLiveTrackingScreenState
   Future<void> _resumeTracking(int deliveryId) async {
     setState(() => _busyRouteId = deliveryId);
     try {
-      await DeliveryTrackerService.instance.startTracking(deliveryId);
+      final started =
+          await DeliveryTrackerService.instance.startTracking(deliveryId);
+      if (!started) {
+        throw StateError(DeliveryTrackerService.instance.trackingError.value ??
+            'GPS location permission is required.');
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('បានបន្តផ្ញើទីតាំងរបស់អ្នក។')),

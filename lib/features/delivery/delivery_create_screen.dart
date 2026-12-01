@@ -12,7 +12,6 @@ import 'package:cnattendance/repositories/teamsheetrepository.dart';
 import 'package:cnattendance/theme/enterprise_theme.dart';
 import 'package:cnattendance/widget/attendance_selfie_camera.dart';
 import 'delivery_api.dart';
-import 'delivery_tracker_service.dart';
 import 'active_delivery_screen.dart';
 
 class DeliveryCreateScreen extends StatefulWidget {
@@ -273,9 +272,6 @@ class _DeliveryCreateScreenState extends State<DeliveryCreateScreen> {
             ? _notesController.text.trim()
             : null,
       );
-
-      // Start automatic GPS tracking
-      await DeliveryTrackerService.instance.startTracking(delivery.id);
 
       if (mounted) {
         Navigator.of(context).pushReplacement(

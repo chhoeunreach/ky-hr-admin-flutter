@@ -106,14 +106,33 @@ class _ActiveDeliveryScreenState extends State<ActiveDeliveryScreen> {
       _elapsedNotifier.value = DateTime.now().difference(start);
     });
 
-    // Ensure GPS tracking is active
-    DeliveryTrackerService.instance.startTracking(_delivery.id);
+    // Start the location stream only after the first frame so permission or
+    // service errors can be shown without interrupting screen construction.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _ensureLocationTracking();
+    });
     _refreshQueuedActionStatus();
     DeliveryActionSyncService.queuedActionRevision
         .addListener(_onQueuedActionAdded);
     _queueStatusTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       _refreshQueuedActionStatus();
     });
+  }
+
+  Future<void> _ensureLocationTracking() async {
+    final started =
+        await DeliveryTrackerService.instance.startTracking(_delivery.id);
+    if (!mounted) return;
+    final warning = DeliveryTrackerService.instance.trackingError.value;
+    if (started && warning == null) return;
+    final message = warning ?? 'មិនអាចចាប់ផ្ដើម live tracking បានទេ។';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: Colors.orange.shade800,
+        duration: const Duration(seconds: 5),
+      ),
+    );
   }
 
   @override

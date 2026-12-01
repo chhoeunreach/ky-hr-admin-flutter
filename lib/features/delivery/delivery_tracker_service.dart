@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'delivery_api.dart';
@@ -10,117 +13,220 @@ class DeliveryTrackerService {
   static final DeliveryTrackerService instance = DeliveryTrackerService._();
 
   static const String _prefActiveDeliveryIdKey = 'ky_active_delivery_id';
+  static const int _minimumMovementMeters = 10;
+  static const Duration _heartbeatInterval = Duration(seconds: 30);
 
   final DeliveryApi _api = DeliveryApi();
-  Timer? _timer;
+  StreamSubscription<Position>? _positionSubscription;
+  Timer? _heartbeatTimer;
   int? _activeDeliveryId;
   bool _isPinging = false;
   Position? _lastPingedPosition;
   DateTime? _lastPingTime;
 
-  final ValueNotifier<Position?> currentPosition = ValueNotifier<Position?>(null);
+  final ValueNotifier<Position?> currentPosition =
+      ValueNotifier<Position?>(null);
   final ValueNotifier<bool> isTracking = ValueNotifier<bool>(false);
+  final ValueNotifier<String?> trackingError = ValueNotifier<String?>(null);
 
   int? get activeDeliveryId => _activeDeliveryId;
 
-  /// Start periodic GPS pinging for an active delivery
+  /// Starts continuous GPS updates. Android uses a location foreground service
+  /// notification, and iOS is configured to continue location updates in the
+  /// background while a delivery is active.
   Future<bool> startTracking(int deliveryId) async {
+    if (_activeDeliveryId == deliveryId && _positionSubscription != null) {
+      return true;
+    }
+
+    await _positionSubscription?.cancel();
+    _heartbeatTimer?.cancel();
     _activeDeliveryId = deliveryId;
     _lastPingedPosition = null;
     _lastPingTime = null;
-    isTracking.value = true;
+    trackingError.value = null;
+
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      trackingError.value = 'សូមបើក Location/GPS ដើម្បីតាមដានការដឹកជញ្ជូន។';
+      isTracking.value = false;
+      return false;
+    }
+
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
+      trackingError.value = 'សូមអនុញ្ញាត Location ដើម្បីតាមដានការដឹកជញ្ជូន។';
+      isTracking.value = false;
+      return false;
+    }
+
+    if (Platform.isIOS && permission != LocationPermission.always) {
+      final alwaysPermission = await Permission.locationAlways.request();
+      if (alwaysPermission.isGranted) {
+        permission = LocationPermission.always;
+      } else {
+        trackingError.value =
+            'បើចង់ឱ្យ tracking បន្តពេលបិទ app សូមអនុញ្ញាត Location: Always ក្នុង Settings។';
+      }
+    }
+    if (Platform.isAndroid && permission != LocationPermission.always) {
+      final backgroundPermission = await Permission.locationAlways.request();
+      if (!backgroundPermission.isGranted) {
+        trackingError.value =
+            'បើចង់ឱ្យ tracking បន្តពេលប្ដូរ app សូមអនុញ្ញាត Location: Allow all the time។';
+      }
+    }
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_prefActiveDeliveryIdKey, deliveryId);
+    isTracking.value = true;
 
-    // Initial immediate ping
-    await _sendPing();
+    final locationSettings = _locationSettings();
+    _positionSubscription = Geolocator.getPositionStream(
+      locationSettings: locationSettings,
+    ).listen(
+      _handlePosition,
+      onError: (Object error) {
+        debugPrint('Delivery GPS stream error: $error');
+        trackingError.value = 'GPS មិនអាចផ្ញើទីតាំងបាន។ សូមពិនិត្យ Location។';
+      },
+      cancelOnError: false,
+    );
 
-    // Start 15s interval timer
-    _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 15), (_) async {
-      await _sendPing();
+    _heartbeatTimer = Timer.periodic(_heartbeatInterval, (_) {
+      _sendHeartbeat();
     });
+
+    // Send one location immediately rather than waiting for the first stream
+    // event. The stream provides subsequent movement updates.
+    try {
+      final initialPosition = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 12),
+        ),
+      );
+      await _handlePosition(initialPosition, force: true);
+    } catch (error) {
+      // Keep the stream active; a later GPS fix can still start tracking.
+      debugPrint('Initial delivery GPS fix failed: $error');
+    }
 
     return true;
   }
 
-  /// Stop tracking immediately (on completion or cancellation)
+  LocationSettings _locationSettings() {
+    if (Platform.isAndroid) {
+      return AndroidSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: _minimumMovementMeters,
+        intervalDuration: const Duration(seconds: 10),
+        foregroundNotificationConfig: const ForegroundNotificationConfig(
+          notificationTitle: 'កំពុងដឹកជញ្ជូន',
+          notificationText: 'KY CHECKIN កំពុងតាមដានទីតាំងក្នុងពេលដឹក',
+          notificationChannelName: 'Delivery location tracking',
+          enableWakeLock: false,
+          setOngoing: true,
+        ),
+      );
+    }
+
+    if (Platform.isIOS) {
+      return AppleSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: _minimumMovementMeters,
+        activityType: ActivityType.otherNavigation,
+        pauseLocationUpdatesAutomatically: false,
+        allowBackgroundLocationUpdates: true,
+        showBackgroundLocationIndicator: true,
+      );
+    }
+
+    return const LocationSettings(
+      accuracy: LocationAccuracy.high,
+      distanceFilter: _minimumMovementMeters,
+    );
+  }
+
   Future<void> stopTracking() async {
-    _timer?.cancel();
-    _timer = null;
+    await _positionSubscription?.cancel();
+    _positionSubscription = null;
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
     _activeDeliveryId = null;
     _lastPingedPosition = null;
     _lastPingTime = null;
     isTracking.value = false;
+    trackingError.value = null;
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_prefActiveDeliveryIdKey);
   }
 
-  /// Check if there was an active delivery saved from previous session
   Future<int?> getSavedActiveDeliveryId() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getInt(_prefActiveDeliveryIdKey);
   }
 
-  Future<void> _sendPing() async {
-    if (_activeDeliveryId == null || _isPinging) return;
+  Future<void> _handlePosition(Position position, {bool force = false}) async {
+    currentPosition.value = position;
+    final deliveryId = _activeDeliveryId;
+    if (deliveryId == null || _isPinging) return;
+
+    final now = DateTime.now();
+    final hasMoved = _lastPingedPosition == null ||
+        Geolocator.distanceBetween(
+              _lastPingedPosition!.latitude,
+              _lastPingedPosition!.longitude,
+              position.latitude,
+              position.longitude,
+            ) >=
+            _minimumMovementMeters;
+    final heartbeatDue = _lastPingTime == null ||
+        now.difference(_lastPingTime!) >= _heartbeatInterval;
+    if (!force && !hasMoved && !heartbeatDue) return;
+
     _isPinging = true;
-
     try {
-      final permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        return;
+      final success = await _api.pingLocation(
+        deliveryId: deliveryId,
+        latitude: position.latitude,
+        longitude: position.longitude,
+        heading: position.heading,
+        speed: position.speed,
+      );
+      if (success && _activeDeliveryId == deliveryId) {
+        _lastPingedPosition = position;
+        _lastPingTime = now;
+        trackingError.value = null;
       }
+    } catch (error) {
+      debugPrint('GPS Ping Error: $error');
+    } finally {
+      _isPinging = false;
+    }
+  }
 
+  Future<void> _sendHeartbeat() async {
+    if (_activeDeliveryId == null || _isPinging) return;
+    final lastPing = _lastPingTime;
+    if (lastPing != null &&
+        DateTime.now().difference(lastPing) < _heartbeatInterval) {
+      return;
+    }
+    try {
       final position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 8),
+          timeLimit: Duration(seconds: 12),
         ),
       );
-
-      currentPosition.value = position;
-
-      // Thermal & Battery Optimization:
-      // If driver hasn't moved at least 10 meters and last ping was less than 45 seconds ago,
-      // skip cellular transmission to prevent modem overheating and battery drain.
-      final now = DateTime.now();
-      final hasMoved = _lastPingedPosition == null ||
-          Geolocator.distanceBetween(
-                _lastPingedPosition!.latitude,
-                _lastPingedPosition!.longitude,
-                position.latitude,
-                position.longitude,
-              ) >= 10.0;
-
-      final forceHeartbeat = _lastPingTime == null ||
-          now.difference(_lastPingTime!).inSeconds >= 45;
-
-      if (!hasMoved && !forceHeartbeat) {
-        return;
-      }
-
-      if (_activeDeliveryId != null) {
-        final success = await _api.pingLocation(
-          deliveryId: _activeDeliveryId!,
-          latitude: position.latitude,
-          longitude: position.longitude,
-          heading: position.heading,
-          speed: position.speed,
-        );
-
-        if (success) {
-          _lastPingedPosition = position;
-          _lastPingTime = now;
-        }
-      }
-    } catch (e) {
-      debugPrint('GPS Ping Error: $e');
-    } finally {
-      _isPinging = false;
+      await _handlePosition(position, force: true);
+    } catch (error) {
+      debugPrint('Delivery GPS heartbeat failed: $error');
     }
   }
 }

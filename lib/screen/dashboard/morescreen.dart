@@ -288,8 +288,11 @@ class MoreScreenState extends State<MoreScreen> {
                             Services(translate('more_screen.change_password'),
                                 Icons.password, ChangePasswordScreen()),
                           sectionHeader(translate('more_screen.management')),
-                          Services('Live Tracking បុគ្គលិក', Icons.location_on,
-                              const InternalLiveTrackingScreen()),
+                          if (features["delivery"] != "0" &&
+                              showInMore("delivery"))
+                            Services('Live Tracking បុគ្គលិក',
+                                Icons.location_on,
+                                const InternalLiveTrackingScreen()),
                           if (features["team-sheet"] != "0" &&
                               showInMore("team-sheet"))
                             Services(translate('more_screen.team_sheet'),

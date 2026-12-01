@@ -8,6 +8,7 @@ import 'package:cnattendance/features/delivery/delivery_model.dart';
 import 'package:cnattendance/services/background_sync_manager.dart';
 import 'package:cnattendance/services/delivery_action_sync_service.dart';
 import 'package:cnattendance/utils/constant.dart';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
@@ -393,9 +394,13 @@ class DeliveryApi {
         body: jsonEncode(body),
       ).timeout(const Duration(seconds: 12));
 
-      return response.statusCode == 200;
-    } catch (_) {
+      if (response.statusCode == 200) return true;
+      debugPrint(
+          'Delivery location ping rejected: HTTP ${response.statusCode}');
+      return false;
+    } catch (error) {
       // Background ping shouldn't throw to disrupt driver UI
+      debugPrint('Delivery location ping could not reach server: $error');
       return false;
     }
   }

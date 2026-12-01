@@ -37,11 +37,11 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>KY CHECKIN uses Face ID to help you check in and check out securely.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>KY CHECKIN needs your location to validate check-in and check-out.</string>
+	<string>KY CHECKIN uses your location for attendance and to share live location with your company during an active delivery, including when you switch apps.</string>
 	<key>NSLocationUsageDescription</key>
-	<string>KY CHECKIN needs your location to validate check-in and check-out.</string>
+	<string>KY CHECKIN uses your location for attendance and to share live location during an active delivery.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>KY CHECKIN needs your location to validate check-in and check-out.</string>
+	<string>KY CHECKIN uses your location for attendance and to share live location during an active delivery.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>KY CHECKIN needs microphone access so you can send voice messages in chat.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
