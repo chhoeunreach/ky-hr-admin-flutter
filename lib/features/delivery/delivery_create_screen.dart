@@ -5,8 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:uuid/uuid.dart';
 
+import 'package:cnattendance/data/source/datastore/preferences.dart';
+import 'package:cnattendance/repositories/teamsheetrepository.dart';
 import 'package:cnattendance/theme/enterprise_theme.dart';
+import 'package:cnattendance/widget/attendance_selfie_camera.dart';
 import 'delivery_api.dart';
 import 'delivery_tracker_service.dart';
 import 'active_delivery_screen.dart';
@@ -21,6 +25,7 @@ class DeliveryCreateScreen extends StatefulWidget {
 class _DeliveryCreateScreenState extends State<DeliveryCreateScreen> {
   final _formKey = GlobalKey<FormState>();
   final _api = DeliveryApi();
+  final String _startRequestId = const Uuid().v4();
   final _imagePicker = ImagePicker();
   static const _maxProductPhotos = 5;
   final List<XFile> _productPhotos = [];
@@ -33,6 +38,7 @@ class _DeliveryCreateScreenState extends State<DeliveryCreateScreen> {
   final _notesController = TextEditingController();
 
   String _deliveryType = 'customer'; // 'customer' or 'branch'
+  String _originBranchName = '';
   List<Map<String, dynamic>> _branches = [];
   int? _selectedBranchId;
   double? _destinationLatitude;
@@ -50,14 +56,49 @@ class _DeliveryCreateScreenState extends State<DeliveryCreateScreen> {
     _refreshInvoiceNumber();
     _fetchGps();
     _loadBranches();
+    _loadOriginBranch();
+  }
+
+  Future<void> _loadOriginBranch() async {
+    try {
+      final branch = await Preferences().getBranchName();
+      if (branch.isNotEmpty && mounted) {
+        setState(() {
+          _originBranchName = branch;
+        });
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadBranches() async {
     try {
       final list = await _api.getBranches();
-      if (mounted) {
+      if (list.isNotEmpty && mounted) {
         setState(() {
           _branches = list;
+        });
+        return;
+      }
+    } catch (_) {}
+
+    // Fallback: load company branches from TeamSheetRepository
+    try {
+      final team = await TeamSheetRepository().getTeam();
+      final fallbackList = team.data.branch
+          .where(
+              (b) => b.name.trim().isNotEmpty && b.name.toLowerCase() != 'all')
+          .map((b) => <String, dynamic>{
+                'id': b.id,
+                'name': b.name.trim(),
+                'address': '',
+                'phone': '',
+                'latitude': null,
+                'longitude': null,
+              })
+          .toList();
+      if (fallbackList.isNotEmpty && mounted) {
+        setState(() {
+          _branches = fallbackList;
         });
       }
     } catch (_) {}
@@ -78,11 +119,19 @@ class _DeliveryCreateScreenState extends State<DeliveryCreateScreen> {
           if (bAddr.isNotEmpty) {
             _destinationAddressController.text = bAddr;
           }
-          if (branch['latitude'] != null) {
-            _destinationLatitude = double.tryParse('${branch['latitude']}');
+          final bPhone = branch['phone']?.toString() ?? '';
+          if (bPhone.isNotEmpty) {
+            _customerPhoneController.text = bPhone;
           }
-          if (branch['longitude'] != null) {
-            _destinationLongitude = double.tryParse('${branch['longitude']}');
+          final latVal =
+              branch['latitude'] ?? branch['branch_location_latitude'];
+          if (latVal != null) {
+            _destinationLatitude = double.tryParse('$latVal');
+          }
+          final lngVal =
+              branch['longitude'] ?? branch['branch_location_longitude'];
+          if (lngVal != null) {
+            _destinationLongitude = double.tryParse('$lngVal');
           }
         }
       }
@@ -153,6 +202,12 @@ class _DeliveryCreateScreenState extends State<DeliveryCreateScreen> {
   Future<void> _submitStart() async {
     if (_isSubmitting) return;
     if (!_formKey.currentState!.validate()) return;
+    if (_deliveryType == 'branch' && _selectedBranchId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('សូមជ្រើសរើសសាខាគោលដៅមុនចាប់ផ្ដើមដឹក។')),
+      );
+      return;
+    }
     if (_driverSelfie == null) {
       setState(() => _isSubmitting = true);
       await _takeDriverSelfie();
@@ -196,6 +251,7 @@ class _DeliveryCreateScreenState extends State<DeliveryCreateScreen> {
       final delivery = await _api.startDelivery(
         driverSelfie: _driverSelfie!,
         productPhotos: _productPhotos,
+        requestId: _startRequestId,
         deliveryType: _deliveryType,
         destinationBranchId:
             _deliveryType == 'branch' ? _selectedBranchId : null,
@@ -209,6 +265,8 @@ class _DeliveryCreateScreenState extends State<DeliveryCreateScreen> {
         destinationAddress: _destinationAddressController.text.trim().isNotEmpty
             ? _destinationAddressController.text.trim()
             : null,
+        originAddress:
+            _originBranchName.isNotEmpty ? _originBranchName : 'សាខាចម្បង',
         originLatitude: _currentPosition?.latitude,
         originLongitude: _currentPosition?.longitude,
         notes: _notesController.text.trim().isNotEmpty
@@ -243,14 +301,15 @@ class _DeliveryCreateScreenState extends State<DeliveryCreateScreen> {
   }
 
   Future<void> _takeDriverSelfie() async {
-    final photo = await _imagePicker.pickImage(
-      source: ImageSource.camera,
-      preferredCameraDevice: CameraDevice.front,
-      imageQuality: 80,
-      maxWidth: 1600,
-      maxHeight: 1600,
+    final photo = await Navigator.of(context, rootNavigator: true).push<File>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => const AttendanceSelfieCamera(),
+      ),
     );
-    if (photo != null && mounted) setState(() => _driverSelfie = photo);
+    if (photo != null && mounted) {
+      setState(() => _driverSelfie = XFile(photo.path));
+    }
   }
 
   Future<void> _addProductPhotos({required bool fromCamera}) async {
@@ -398,7 +457,8 @@ class _DeliveryCreateScreenState extends State<DeliveryCreateScreen> {
       ),
       body: SafeArea(
         top: false,
-        minimum: const EdgeInsets.only(bottom: 8),
+        bottom: true,
+        minimum: const EdgeInsets.only(bottom: 16),
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(10),
           child: Theme(
@@ -513,527 +573,519 @@ class _DeliveryCreateScreenState extends State<DeliveryCreateScreen> {
                   ),
                   const SizedBox(height: 8),
 
-                // Delivery Type Toggle: Customer Delivery vs Branch Delivery
-                Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: theme.cardBackground,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: theme.cardBorder),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: InkWell(
-                          onTap: () => setState(() {
-                            _deliveryType = 'customer';
-                            if (_isGeneralCustomer) {
-                              _customerNameController.text =
-                                  'អតិថិជនទូទៅ (General Customer)';
-                            }
-                          }),
-                          borderRadius: BorderRadius.circular(10),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            decoration: BoxDecoration(
-                              color: _deliveryType == 'customer'
-                                  ? primary
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  Icons.person_pin_circle_outlined,
-                                  size: 18,
-                                  color: _deliveryType == 'customer'
-                                      ? Colors.white
-                                      : theme.mutedText,
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  'ដឹកជូនអតិថិជន',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: _deliveryType == 'customer'
-                                        ? FontWeight.bold
-                                        : FontWeight.normal,
+                  // Delivery Type Toggle: Customer Delivery vs Branch Delivery
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: theme.cardBackground,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: theme.cardBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: InkWell(
+                            onTap: () => setState(() {
+                              _deliveryType = 'customer';
+                              if (_isGeneralCustomer) {
+                                _customerNameController.text =
+                                    'អតិថិជនទូទៅ (General Customer)';
+                              }
+                            }),
+                            borderRadius: BorderRadius.circular(10),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              decoration: BoxDecoration(
+                                color: _deliveryType == 'customer'
+                                    ? primary
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.person_pin_circle_outlined,
+                                    size: 18,
                                     color: _deliveryType == 'customer'
                                         ? Colors.white
-                                        : theme.text,
+                                        : theme.mutedText,
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'ដឹកជូនអតិថិជន',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: _deliveryType == 'customer'
+                                          ? FontWeight.bold
+                                          : FontWeight.normal,
+                                      color: _deliveryType == 'customer'
+                                          ? Colors.white
+                                          : theme.text,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: InkWell(
-                          onTap: () => setState(() {
-                            _deliveryType = 'branch';
-                            if (_selectedBranchId != null) {
-                              _onSelectBranch(_selectedBranchId);
-                            } else {
-                              _customerNameController.text =
-                                  'ដឹកអីវ៉ាន់តាមសាខា (Branch Transfer)';
-                            }
-                          }),
-                          borderRadius: BorderRadius.circular(10),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            decoration: BoxDecoration(
-                              color: _deliveryType == 'branch'
-                                  ? primary
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  Icons.store_mall_directory_outlined,
-                                  size: 18,
-                                  color: _deliveryType == 'branch'
-                                      ? Colors.white
-                                      : theme.mutedText,
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  'ដឹកអីវ៉ាន់តាមសាខា',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: _deliveryType == 'branch'
-                                        ? FontWeight.bold
-                                        : FontWeight.normal,
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: InkWell(
+                            onTap: () => setState(() {
+                              _deliveryType = 'branch';
+                              if (_selectedBranchId != null) {
+                                _onSelectBranch(_selectedBranchId);
+                              } else {
+                                _customerNameController.text =
+                                    'ដឹកអីវ៉ាន់តាមសាខា (Branch Transfer)';
+                              }
+                            }),
+                            borderRadius: BorderRadius.circular(10),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              decoration: BoxDecoration(
+                                color: _deliveryType == 'branch'
+                                    ? primary
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.store_mall_directory_outlined,
+                                    size: 18,
                                     color: _deliveryType == 'branch'
                                         ? Colors.white
-                                        : theme.text,
+                                        : theme.mutedText,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'ដឹកអីវ៉ាន់តាមសាខា',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: _deliveryType == 'branch'
+                                          ? FontWeight.bold
+                                          : FontWeight.normal,
+                                      color: _deliveryType == 'branch'
+                                          ? Colors.white
+                                          : theme.text,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+
+                  // Section 1: Customer Type & Info OR Branch Selection
+                  if (_deliveryType == 'branch') ...[
+                    // 1. Auto Origin Branch (សាខាចេញដំណើរ)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 9),
+                      decoration: BoxDecoration(
+                        color: cardBg,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                            color: Colors.blue.withValues(alpha: 0.25)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.storefront_rounded,
+                              size: 20, color: Colors.blue),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'សាខាចេញដំណើរ (Origin Branch)',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: theme.mutedText,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 1),
+                                Text(
+                                  _originBranchName.isNotEmpty
+                                      ? _originBranchName
+                                      : 'សាខាចម្បង',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: theme.text,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: Colors.green.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.check_circle_rounded,
+                                    size: 10, color: Colors.green),
+                                SizedBox(width: 3),
+                                Text(
+                                  'ប្រព័ន្ធកំណត់ស្វ័យប្រវត្តិ',
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.green,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                        ),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-
-                // Section 1: Customer Type & Info OR Branch Selection
-                if (_deliveryType == 'branch')
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: cardBg,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: cardBorder),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.business_rounded,
-                                color: Colors.blue, size: 20),
-                            const SizedBox(width: 8),
-                            const Text(
-                              'ព័ត៌មានសាខាគោលដៅ (Destination Branch)',
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: cardBg,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: cardBorder),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'សាខាគោលដៅ *',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: theme.text,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          if (_branches.isEmpty)
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'មិនអាចផ្ទុកបញ្ជីសាខាបានទេ។ ពិនិត្យអ៊ីនធឺណិត រួចសាកម្ដងទៀត។',
+                                    style: TextStyle(
+                                        fontSize: 11.5, color: theme.mutedText),
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: _loadBranches,
+                                  child: const Text('សាកម្ដងទៀត'),
+                                ),
+                              ],
+                            )
+                          else
+                            DropdownButtonFormField<int>(
+                              initialValue: _branches
+                                      .any((b) => b['id'] == _selectedBranchId)
+                                  ? _selectedBranchId
+                                  : null,
+                              isExpanded: true,
+                              decoration: InputDecoration(
+                                prefixIcon: const Icon(
+                                    Icons.location_city_rounded,
+                                    color: Colors.purple),
+                                hintText: 'ជ្រើសរើសសាខាដែលត្រូវទៅ',
+                                filled: true,
+                                fillColor: theme.contentSurface,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              items: _branches.map((branch) {
+                                return DropdownMenuItem<int>(
+                                  value: branch['id'] as int,
+                                  child: Text(
+                                    branch['name']?.toString() ?? 'សាខា',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                );
+                              }).toList(),
+                              validator: (value) =>
+                                  value == null ? 'សូមជ្រើសរើសសាខាគោលដៅ' : null,
+                              onChanged: _onSelectBranch,
+                            ),
+                          if (_selectedBranchId != null &&
+                              _destinationAddressController
+                                  .text.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              'គោលដៅ៖ ${_destinationAddressController.text}',
                               style: TextStyle(
-                                  fontSize: 13, fontWeight: FontWeight.bold),
+                                  fontSize: 11, color: theme.mutedText),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ],
-                        ),
-                        const SizedBox(height: 10),
-                        DropdownButtonFormField<int>(
-                          initialValue: _selectedBranchId,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: 'ជ្រើសរើសសាខាគោលដៅ *',
-                            prefixIcon: const Icon(Icons.storefront_outlined),
-                            filled: true,
-                            fillColor: cardBg,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: BorderSide(color: cardBorder),
-                            ),
-                          ),
-                          items: _branches.map((b) {
-                            return DropdownMenuItem<int>(
-                              value: b['id'] as int,
-                              child: Text(
-                                b['name']?.toString() ?? 'សាខា',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            );
-                          }).toList(),
-                          onChanged: _onSelectBranch,
-                          validator: (val) {
-                            if (_deliveryType == 'branch' && val == null) {
-                              return 'សូមជ្រើសរើសសាខាគោលដៅ';
-                            }
-                            return null;
-                          },
-                        ),
-                        const SizedBox(height: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: Colors.green.withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: Colors.green.withValues(alpha: 0.25),
-                            ),
-                          ),
-                          child: Row(
+                        ],
+                      ),
+                    ),
+                  ] else
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: cardBg,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: cardBorder),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
                             children: [
-                              const Icon(Icons.verified_user_outlined,
-                                  size: 16, color: Colors.green),
+                              const Icon(Icons.person_pin_rounded,
+                                  color: Colors.blue, size: 20),
                               const SizedBox(width: 8),
+                              const Text(
+                                'ព័ត៌មានអតិថិជន (Customer)',
+                                style: TextStyle(
+                                    fontSize: 13, fontWeight: FontWeight.bold),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+
+                          // Quick Toggle: General Customer vs Specific Customer
+                          Row(
+                            children: [
                               Expanded(
-                                child: Text(
-                                  '⚡ ពេលទៅដល់សាខានេះ បុគ្គលិកអាចស្កែនវត្តមានបានស្វ័យប្រវត្តិតាមរយៈ Geofence នៃសាខា។',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.green.shade800,
+                                child: InkWell(
+                                  onTap: () => _setCustomerType(true),
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: Container(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: _isGeneralCustomer
+                                          ? primary.withValues(alpha: 0.12)
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: _isGeneralCustomer
+                                            ? primary
+                                            : cardBorder,
+                                        width: _isGeneralCustomer ? 1.5 : 1,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Icon(
+                                          Icons.group_outlined,
+                                          size: 18,
+                                          color: _isGeneralCustomer
+                                              ? primary
+                                              : theme.mutedText,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          'អតិថិជនទូទៅ',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: _isGeneralCustomer
+                                                ? FontWeight.bold
+                                                : FontWeight.normal,
+                                            color: _isGeneralCustomer
+                                                ? primary
+                                                : theme.text,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: InkWell(
+                                  onTap: () => _setCustomerType(false),
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: Container(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: !_isGeneralCustomer
+                                          ? primary.withValues(alpha: 0.12)
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: !_isGeneralCustomer
+                                            ? primary
+                                            : cardBorder,
+                                        width: !_isGeneralCustomer ? 1.5 : 1,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Icon(
+                                          Icons.edit_note_rounded,
+                                          size: 18,
+                                          color: !_isGeneralCustomer
+                                              ? primary
+                                              : theme.mutedText,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          'អតិថិជនជាក់លាក់',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: !_isGeneralCustomer
+                                                ? FontWeight.bold
+                                                : FontWeight.normal,
+                                            color: !_isGeneralCustomer
+                                                ? primary
+                                                : theme.text,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
                             ],
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'លេខទូរស័ព្ទសាខា / អ្នកទទួល',
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: theme.text,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 3),
-                                  TextFormField(
-                                    controller: _customerPhoneController,
-                                    keyboardType: TextInputType.phone,
-                                    decoration: InputDecoration(
-                                      hintText: '012 345 678',
-                                      prefixIcon:
-                                          const Icon(Icons.phone_outlined),
-                                      filled: true,
-                                      fillColor: cardBg,
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(10),
-                                        borderSide:
-                                            BorderSide(color: cardBorder),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'លេខកូដដឹក / វិក្កយបត្រ',
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: theme.text,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 3),
-                                  TextFormField(
-                                    controller: _invoiceNumberController,
-                                    decoration: InputDecoration(
-                                      hintText: 'INV-261125-1234',
-                                      suffixIcon: IconButton(
-                                        tooltip: 'បង្កើតលេខកូដថ្មី',
-                                        visualDensity: VisualDensity.compact,
-                                        icon: const Icon(
-                                          Icons.refresh_rounded,
-                                          color: Colors.blue,
-                                          size: 18,
-                                        ),
-                                        onPressed: _refreshInvoiceNumber,
-                                      ),
-                                      filled: true,
-                                      fillColor: cardBg,
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(10),
-                                        borderSide:
-                                            BorderSide(color: cardBorder),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: cardBg,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: cardBorder),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.person_pin_rounded,
-                                color: Colors.blue, size: 20),
-                            const SizedBox(width: 8),
-                            const Text(
-                              'ព័ត៌មានអតិថិជន (Customer)',
-                              style: TextStyle(
-                                  fontSize: 13, fontWeight: FontWeight.bold),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
+                          const SizedBox(height: 8),
 
-                        // Quick Toggle: General Customer vs Specific Customer
-                        Row(
-                          children: [
-                            Expanded(
-                              child: InkWell(
-                                onTap: () => _setCustomerType(true),
-                                borderRadius: BorderRadius.circular(10),
-                                child: Container(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 6),
-                                  decoration: BoxDecoration(
-                                    color: _isGeneralCustomer
-                                        ? primary.withValues(alpha: 0.12)
-                                        : Colors.transparent,
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(
-                                      color: _isGeneralCustomer
-                                          ? primary
-                                          : cardBorder,
-                                      width: _isGeneralCustomer ? 1.5 : 1,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Icon(
-                                        Icons.group_outlined,
-                                        size: 18,
-                                        color: _isGeneralCustomer
-                                            ? primary
-                                            : theme.mutedText,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        'អតិថិជនទូទៅ',
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: _isGeneralCustomer
-                                              ? FontWeight.bold
-                                              : FontWeight.normal,
-                                          color: _isGeneralCustomer
-                                              ? primary
-                                              : theme.text,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
+                          // Customer Name field
+                          Text(
+                            _isGeneralCustomer
+                                ? 'ឈ្មោះអតិថិជន'
+                                : 'ឈ្មោះអ្នកទទួល / អតិថិជន *',
+                            style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: theme.text),
+                          ),
+                          const SizedBox(height: 3),
+                          TextFormField(
+                            controller: _customerNameController,
+                            readOnly: _isGeneralCustomer,
+                            validator: (val) {
+                              if (!_isGeneralCustomer &&
+                                  (val == null || val.trim().isEmpty)) {
+                                return 'សូមបញ្ចូលឈ្មោះអតិថិជន';
+                              }
+                              return null;
+                            },
+                            decoration: InputDecoration(
+                              hintText: _isGeneralCustomer
+                                  ? 'អតិថិជនទូទៅ (General Customer)'
+                                  : 'ឧ. លោក សុខា',
+                              prefixIcon: const Icon(Icons.person_outline),
+                              filled: true,
+                              fillColor: _isGeneralCustomer
+                                  ? theme.surface.withValues(alpha: 0.5)
+                                  : cardBg,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: BorderSide(color: cardBorder),
                               ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: InkWell(
-                                onTap: () => _setCustomerType(false),
-                                borderRadius: BorderRadius.circular(10),
-                                child: Container(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 6),
-                                  decoration: BoxDecoration(
-                                    color: !_isGeneralCustomer
-                                        ? primary.withValues(alpha: 0.12)
-                                        : Colors.transparent,
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(
-                                      color: !_isGeneralCustomer
-                                          ? primary
-                                          : cardBorder,
-                                      width: !_isGeneralCustomer ? 1.5 : 1,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Icon(
-                                        Icons.edit_note_rounded,
-                                        size: 18,
-                                        color: !_isGeneralCustomer
-                                            ? primary
-                                            : theme.mutedText,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        'អតិថិជនជាក់លាក់',
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: !_isGeneralCustomer
-                                              ? FontWeight.bold
-                                              : FontWeight.normal,
-                                          color: !_isGeneralCustomer
-                                              ? primary
-                                              : theme.text,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-
-                        // Customer Name field
-                        Text(
-                          _isGeneralCustomer
-                              ? 'ឈ្មោះអតិថិជន'
-                              : 'ឈ្មោះអ្នកទទួល / អតិថិជន *',
-                          style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: theme.text),
-                        ),
-                        const SizedBox(height: 3),
-                        TextFormField(
-                          controller: _customerNameController,
-                          readOnly: _isGeneralCustomer,
-                          validator: (val) {
-                            if (!_isGeneralCustomer &&
-                                (val == null || val.trim().isEmpty)) {
-                              return 'សូមបញ្ចូលឈ្មោះអតិថិជន';
-                            }
-                            return null;
-                          },
-                          decoration: InputDecoration(
-                            hintText: _isGeneralCustomer
-                              ? 'អតិថិជនទូទៅ (General Customer)'
-                              : 'ឧ. លោក សុខា',
-                            prefixIcon: const Icon(Icons.person_outline),
-                            filled: true,
-                            fillColor: _isGeneralCustomer
-                                ? theme.surface.withValues(alpha: 0.5)
-                                : cardBg,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: BorderSide(color: cardBorder),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _isGeneralCustomer
-                                        ? 'លេខទូរស័ព្ទ'
-                                        : 'លេខទូរស័ព្ទអតិថិជន',
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: theme.text,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 3),
-                                  TextFormField(
-                                    controller: _customerPhoneController,
-                                    keyboardType: TextInputType.phone,
-                                    decoration: InputDecoration(
-                                      hintText: '012 345 678',
-                                      prefixIcon:
-                                          const Icon(Icons.phone_outlined),
-                                      filled: true,
-                                      fillColor: cardBg,
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(10),
-                                        borderSide:
-                                            BorderSide(color: cardBorder),
+                          const SizedBox(height: 8),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      _isGeneralCustomer
+                                          ? 'លេខទូរស័ព្ទ'
+                                          : 'លេខទូរស័ព្ទអតិថិជន',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: theme.text,
                                       ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'វិក្កយបត្រ',
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: theme.text,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 3),
-                                  TextFormField(
-                                    controller: _invoiceNumberController,
-                                    decoration: InputDecoration(
-                                      hintText: 'INV-261125-1234',
-                                      suffixIcon: IconButton(
-                                        tooltip: 'បង្កើតលេខកូដថ្មី',
-                                        visualDensity: VisualDensity.compact,
-                                        icon: const Icon(
-                                          Icons.refresh_rounded,
-                                          color: Colors.blue,
-                                          size: 18,
+                                    const SizedBox(height: 3),
+                                    TextFormField(
+                                      controller: _customerPhoneController,
+                                      keyboardType: TextInputType.phone,
+                                      decoration: InputDecoration(
+                                        hintText: '012 345 678',
+                                        prefixIcon:
+                                            const Icon(Icons.phone_outlined),
+                                        filled: true,
+                                        fillColor: cardBg,
+                                        border: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          borderSide:
+                                              BorderSide(color: cardBorder),
                                         ),
-                                        onPressed: _refreshInvoiceNumber,
-                                      ),
-                                      filled: true,
-                                      fillColor: cardBg,
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(10),
-                                        borderSide:
-                                            BorderSide(color: cardBorder),
                                       ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
-                      ],
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'វិក្កយបត្រ',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: theme.text,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    TextFormField(
+                                      controller: _invoiceNumberController,
+                                      decoration: InputDecoration(
+                                        hintText: 'INV-261125-1234',
+                                        suffixIcon: IconButton(
+                                          tooltip: 'បង្កើតលេខកូដថ្មី',
+                                          visualDensity: VisualDensity.compact,
+                                          icon: const Icon(
+                                            Icons.refresh_rounded,
+                                            color: Colors.blue,
+                                            size: 18,
+                                          ),
+                                          onPressed: _refreshInvoiceNumber,
+                                        ),
+                                        filled: true,
+                                        fillColor: cardBg,
+                                        border: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          borderSide:
+                                              BorderSide(color: cardBorder),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
                   const SizedBox(height: 8),
 
                   // Section 2: Destination, notes, and product photos

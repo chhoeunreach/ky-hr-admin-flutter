@@ -15,7 +15,6 @@ import 'package:cnattendance/provider/prefprovider.dart';
 import 'package:cnattendance/provider/profileprovider.dart';
 import 'package:cnattendance/provider/ssfprovider.dart';
 import 'package:cnattendance/services/background_sync_manager.dart';
-import 'package:cnattendance/services/connection_alert.dart';
 import 'package:cnattendance/services/database_helper.dart';
 import 'package:cnattendance/services/push_notification_service.dart';
 import 'package:cnattendance/services/server_url_resolver.dart';
@@ -97,10 +96,8 @@ Future<void> main() async {
     return;
   }
 
-  // When neither the primary nor the backup server is reachable, block the UI
-  // with a connection alert that keeps retrying until a server responds.
-  ServerUrlResolver.onAllServersUnreachable = (primary, fallback) =>
-      ConnectionAlert.show(primaryUrl: primary, fallbackUrl: fallback);
+  // Server health checks run in the background. Network-dependent actions
+  // report their own errors, while offline-capable actions use their queues.
   try {
     final delegate = await LocalizationDelegate.create(
         fallbackLocale: 'km',
@@ -169,7 +166,7 @@ Future<void> _warmUpBackgroundServices() async {
   }
   try {
     await BackgroundSyncManager.instance.initialize();
-    await BackgroundSyncManager.instance.cancelAll();
+    await BackgroundSyncManager.instance.schedulePeriodicUpload();
   } catch (error, stackTrace) {
     debugPrint('Background sync warm-up failed: $error');
     debugPrintStack(stackTrace: stackTrace);

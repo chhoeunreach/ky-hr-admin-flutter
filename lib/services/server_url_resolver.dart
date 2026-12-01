@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:cnattendance/core/ky_security/ky_certificate_pinning.dart';
 import 'package:cnattendance/config/backend_server_defaults.dart';
@@ -26,10 +27,12 @@ class ServerUrlResolver {
   /// to fail, and the next call re-resolves.
   Duration healthyCacheTtl;
 
-  /// Notified when the configured primary server and its backup are both
-  /// unreachable, so the app can show a blocking "need to connect" alert.
-  /// The app wires this in main(); tests leave it null.
-  static void Function(String primary, String? fallback)? onAllServersUnreachable;
+  /// Notified when the configured primary health probe fails. [fallback] is
+  /// only the configured backup URL; this resolver does not probe or switch
+  /// to it. Keep listeners non-blocking because individual API requests decide
+  /// whether their feature can continue offline.
+  static void Function(String primary, String? fallback)?
+      onAllServersUnreachable;
 
   final http.Client _client;
   final Duration checkInterval;
@@ -79,6 +82,21 @@ class ServerUrlResolver {
         return primary;
       }
     }
+
+    // Business requests should not wait on a separate health check. Return the
+    // configured server immediately and refresh health/configuration in the
+    // background; the actual API call is the authoritative connectivity check.
+    if (!forceCheck) {
+      if (!_pending.containsKey(primary)) {
+        final refresh = _resolve(primary, prefs);
+        _pending[primary] = refresh;
+        unawaited(refresh
+            .then<void>((_) {}, onError: (Object _, StackTrace __) {})
+            .whenComplete(() => _pending.remove(primary)));
+      }
+      return primary;
+    }
+
     final selected =
         await (_pending[primary] ??= _resolve(primary, prefs).whenComplete(() {
       _pending.remove(primary);

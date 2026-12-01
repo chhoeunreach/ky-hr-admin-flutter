@@ -34,6 +34,7 @@ import 'package:cnattendance/widget/app_update_dialog.dart';
 import '../firebase_options.dart';
 import '../utils/constant.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 
 class PushNotificationService {
   static Future<void>? _initialization;
@@ -620,7 +621,7 @@ class PushNotificationService {
               leading: _hasValidRemoteUrl(avatar)
                   ? CircleAvatar(
                       radius: 24,
-                      backgroundImage: NetworkImage(avatar),
+                      backgroundImage: CachedNetworkImageProvider(avatar),
                       backgroundColor: AppColors.grey.shade200,
                     )
                   : CircleAvatar(

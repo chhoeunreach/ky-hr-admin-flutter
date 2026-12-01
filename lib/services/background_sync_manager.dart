@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:workmanager/workmanager.dart';
 
 import 'attendance_sync_service.dart';
+import 'delivery_action_sync_service.dart';
 import 'image_service.dart';
 
 const String kUploadTaskName = 'offline_image_upload_task';
@@ -31,6 +32,7 @@ void backgroundSyncCallbackDispatcher() {
         return true; // not a failure — just nothing to do right now
       }
       await AttendanceSyncService().processPendingAttendance();
+      await DeliveryActionSyncService().processPendingActions();
       await ImageService().processPendingUploads();
       return true;
     } catch (e, st) {
