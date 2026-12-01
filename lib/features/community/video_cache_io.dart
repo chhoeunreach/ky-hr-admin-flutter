@@ -4,19 +4,23 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// On-demand cache for our immutable HLS playlists and transport stream segments.
-/// A loopback server lets both native players reuse the same bounded disk cache.
+/// A loopback server lets both native players reuse a storage-aware disk cache.
 class CommunityVideoCache {
   CommunityVideoCache(
       {Directory? directory,
-      this.maxBytes = 100 * 1024 * 1024,
+      this.maxBytes,
+      this.minimumFreeBytes = 512 * 1024 * 1024,
       this.maxAge = const Duration(days: 7)})
       : _directory = directory;
 
   static final instance = CommunityVideoCache();
-  final int maxBytes;
+  static const _storageChannel = MethodChannel('cnattendance/device_storage');
+  final int? maxBytes;
+  final int minimumFreeBytes;
   final Duration maxAge;
   Directory? _directory;
   final _client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
@@ -63,8 +67,8 @@ class CommunityVideoCache {
     unawaited(_trim());
   }
 
-  /// Resolves the bounded cache directory without starting the local server so
-  /// storage settings can measure or clear the cache before any playback.
+  /// Resolves the cache directory without starting the local server so storage
+  /// settings can measure or clear it before any playback.
   Future<Directory> _resolveDirectory() async {
     if (_directory != null) return _directory!;
     final base = await getApplicationSupportDirectory();
@@ -230,6 +234,7 @@ class CommunityVideoCache {
   Future<File> _file(Uri uri) async {
     final cached = await _cached(uri);
     if (cached != null) return cached;
+    await _trim();
     final key = uri.toString();
     final pending = _pending[key];
     if (pending != null) return pending;
@@ -350,8 +355,9 @@ class CommunityVideoCache {
       }
       entries.sort((a, b) => a.value.modified.compareTo(b.value.modified));
       var total = entries.fold<int>(0, (sum, entry) => sum + entry.value.size);
+      final maxCacheBytes = await _storageAwareLimit(total);
       for (final entry in entries) {
-        if (total <= maxBytes &&
+        if (total <= maxCacheBytes &&
             DateTime.now().difference(entry.value.modified) <= maxAge) continue;
         try {
           await entry.key.delete();
@@ -360,6 +366,28 @@ class CommunityVideoCache {
       }
     } on FileSystemException {
       /* Full/unavailable cache must not interrupt playback. */
+    }
+  }
+
+  Future<int> _storageAwareLimit(int cachedBytes) async {
+    final fixedLimit = maxBytes;
+    if (fixedLimit != null) return fixedLimit;
+    try {
+      final info = await _storageChannel
+          .invokeMapMethod<String, Object?>('getStorageInfo');
+      final available =
+          (info?['availableBytes'] as num?)?.toInt() ?? 0;
+      final total = (info?['totalBytes'] as num?)?.toInt() ?? 0;
+      if (available <= 0 || total <= 0) {
+        return 2 * 1024 * 1024 * 1024;
+      }
+      // Use available device storage as the cache budget while preserving at
+      // least 512 MB or 10% of the device capacity for normal app use.
+      final reserve = max(minimumFreeBytes, total ~/ 10).toInt();
+      return max(0, available + cachedBytes - reserve).toInt();
+    } catch (_) {
+      // Cache policy errors must never block playback.
+      return 2 * 1024 * 1024 * 1024;
     }
   }
 

@@ -34,6 +34,26 @@ import workmanager_apple
         )
 
         GeneratedPluginRegistrant.register(with: self)
+        if let registrar = registrar(forPlugin: "DeviceStorage") {
+            let channel = FlutterMethodChannel(
+                name: "cnattendance/device_storage", binaryMessenger: registrar.messenger())
+            channel.setMethodCallHandler { call, result in
+                guard call.method == "getStorageInfo" else {
+                    result(FlutterMethodNotImplemented)
+                    return
+                }
+                do {
+                    let attributes = try FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())
+                    let available = (attributes[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
+                    let total = (attributes[.systemSize] as? NSNumber)?.int64Value ?? 0
+                    result(["availableBytes": available, "totalBytes": total])
+                } catch {
+                    result(FlutterError(code: "storage_unavailable",
+                                         message: "Could not read available storage.",
+                                         details: error.localizedDescription))
+                }
+            }
+        }
         if let registrar = registrar(forPlugin: "CommunityGallery") {
             let channel = FlutterMethodChannel(
                 name: "cnattendance/community_gallery", binaryMessenger: registrar.messenger())

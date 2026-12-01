@@ -16,14 +16,25 @@ class DeliveryTrackerService {
   static const int _minimumMovementMeters = 5;
   static const Duration _heartbeatInterval = Duration(seconds: 20);
 
+  /// Backoff schedule used when a location ping cannot reach the server.
+  /// The latest fix stays pending; these delays only control retry timing.
+  static const List<Duration> _retryBackoff = [
+    Duration(seconds: 5),
+    Duration(seconds: 15),
+    Duration(seconds: 45),
+  ];
+
   final DeliveryApi _api = DeliveryApi();
   StreamSubscription<Position>? _positionSubscription;
   Timer? _heartbeatTimer;
+  Timer? _retryTimer;
   int? _activeDeliveryId;
   bool _isPinging = false;
   Position? _lastPingedPosition;
   Position? _pendingPosition;
   DateTime? _lastPingTime;
+  DateTime? _lastStreamFixTime;
+  int _retryAttempt = 0;
 
   final ValueNotifier<Position?> currentPosition =
       ValueNotifier<Position?>(null);
@@ -35,17 +46,27 @@ class DeliveryTrackerService {
   /// Starts continuous GPS updates. Android uses a location foreground service
   /// notification, and iOS is configured to continue location updates in the
   /// background while a delivery is active.
-  Future<bool> startTracking(int deliveryId) async {
+  ///
+  /// Set [promptForPermissions] to false for automatic resume paths so a cold
+  /// start never pops permission dialogs; tracking then only starts when the
+  /// user already granted location access.
+  Future<bool> startTracking(
+    int deliveryId, {
+    bool promptForPermissions = true,
+  }) async {
     if (_activeDeliveryId == deliveryId && _positionSubscription != null) {
       return true;
     }
 
     await _positionSubscription?.cancel();
     _heartbeatTimer?.cancel();
+    _cancelRetry();
     _activeDeliveryId = deliveryId;
     _lastPingedPosition = null;
     _pendingPosition = null;
     _lastPingTime = null;
+    _lastStreamFixTime = null;
+    _retryAttempt = 0;
     trackingError.value = null;
 
     if (!await Geolocator.isLocationServiceEnabled()) {
@@ -55,7 +76,7 @@ class DeliveryTrackerService {
     }
 
     var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
+    if (permission == LocationPermission.denied && promptForPermissions) {
       permission = await Geolocator.requestPermission();
     }
     if (permission == LocationPermission.denied ||
@@ -65,7 +86,7 @@ class DeliveryTrackerService {
       return false;
     }
 
-    if (Platform.isIOS && permission != LocationPermission.always) {
+    if (promptForPermissions && Platform.isIOS && permission != LocationPermission.always) {
       final alwaysPermission = await Permission.locationAlways.request();
       if (alwaysPermission.isGranted) {
         permission = LocationPermission.always;
@@ -74,7 +95,9 @@ class DeliveryTrackerService {
             'បើចង់ឱ្យ tracking បន្តពេលបិទ app សូមអនុញ្ញាត Location: Always ក្នុង Settings។';
       }
     }
-    if (Platform.isAndroid && permission != LocationPermission.always) {
+    if (promptForPermissions &&
+        Platform.isAndroid &&
+        permission != LocationPermission.always) {
       final backgroundPermission = await Permission.locationAlways.request();
       if (!backgroundPermission.isGranted) {
         trackingError.value =
@@ -90,7 +113,7 @@ class DeliveryTrackerService {
     _positionSubscription = Geolocator.getPositionStream(
       locationSettings: locationSettings,
     ).listen(
-      _handlePosition,
+      _handleStreamPosition,
       onError: (Object error) {
         debugPrint('Delivery GPS stream error: $error');
         trackingError.value = 'GPS មិនអាចផ្ញើទីតាំងបាន។ សូមពិនិត្យ Location។';
@@ -160,10 +183,13 @@ class DeliveryTrackerService {
     _positionSubscription = null;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
+    _cancelRetry();
     _activeDeliveryId = null;
     _lastPingedPosition = null;
     _pendingPosition = null;
     _lastPingTime = null;
+    _lastStreamFixTime = null;
+    _retryAttempt = 0;
     isTracking.value = false;
     trackingError.value = null;
 
@@ -174,6 +200,27 @@ class DeliveryTrackerService {
   Future<int?> getSavedActiveDeliveryId() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getInt(_prefActiveDeliveryIdKey);
+  }
+
+  /// Resumes tracking for a delivery that was active when the process died.
+  /// Never prompts for permissions — it silently skips when location access
+  /// has not already been granted, so cold start stays dialog-free.
+  Future<bool> resumeFromSaved() async {
+    if (isTracking.value) return false;
+    final savedId = await getSavedActiveDeliveryId();
+    if (savedId == null) return false;
+    if (!await Geolocator.isLocationServiceEnabled()) return false;
+    final permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
+      return false;
+    }
+    return startTracking(savedId, promptForPermissions: false);
+  }
+
+  void _handleStreamPosition(Position position) {
+    _lastStreamFixTime = DateTime.now();
+    unawaited(_handlePosition(position));
   }
 
   Future<void> _handlePosition(Position position, {bool force = false}) async {
@@ -217,10 +264,14 @@ class DeliveryTrackerService {
         if (success && _activeDeliveryId == deliveryId) {
           _lastPingedPosition = position;
           _lastPingTime = DateTime.now();
+          _retryAttempt = 0;
+          _cancelRetry();
           trackingError.value = null;
         } else {
-          // Retry the latest known position on the next GPS fix/heartbeat.
+          // Keep the latest fix and retry with backoff instead of waiting
+          // only for the next GPS event or heartbeat tick.
           _pendingPosition ??= position;
+          _scheduleRetry();
           break;
         }
       }
@@ -237,11 +288,45 @@ class DeliveryTrackerService {
     }
   }
 
+  /// Delay before retrying a failed ping for the given attempt index.
+  /// Exposed for tests; see [_retryBackoff].
+  @visibleForTesting
+  static Duration retryDelayFor(int attempt) => _retryBackoff[
+      attempt < _retryBackoff.length ? attempt : _retryBackoff.length - 1];
+
+  void _scheduleRetry() {
+    if (_retryTimer != null) return;
+    final delay = retryDelayFor(_retryAttempt);
+    _retryAttempt++;
+    _retryTimer = Timer(delay, () {
+      _retryTimer = null;
+      final deliveryId = _activeDeliveryId;
+      if (deliveryId != null && _pendingPosition != null) {
+        unawaited(_flushPendingPosition(deliveryId));
+      }
+    });
+  }
+
+  void _cancelRetry() {
+    _retryTimer?.cancel();
+    _retryTimer = null;
+  }
+
   Future<void> _sendHeartbeat() async {
     if (_activeDeliveryId == null || _isPinging) return;
     final lastPing = _lastPingTime;
     if (lastPing != null &&
         DateTime.now().difference(lastPing) < _heartbeatInterval) {
+      return;
+    }
+    // A stream fix younger than one heartbeat keeps the server fresh without
+    // forcing another GPS acquisition (battery + up to 12 s of waiting).
+    final freshStreamFix = currentPosition.value;
+    final streamFixTime = _lastStreamFixTime;
+    if (freshStreamFix != null &&
+        streamFixTime != null &&
+        DateTime.now().difference(streamFixTime) < _heartbeatInterval) {
+      await _handlePosition(freshStreamFix, force: true);
       return;
     }
     try {

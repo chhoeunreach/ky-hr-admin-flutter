@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cnattendance/features/pos/pages/pos_workspace_screen.dart';
 
 import 'package:cnattendance/data/source/datastore/preferences.dart';
+import 'package:cnattendance/features/delivery/delivery_tracker_service.dart';
 import 'package:cnattendance/model/auth.dart';
 import 'package:cnattendance/provider/attendancereportprovider.dart';
 import 'package:cnattendance/provider/chatbadgecontroller.dart';
@@ -171,6 +172,14 @@ Future<void> _warmUpBackgroundServices() async {
     debugPrint('Background sync warm-up failed: $error');
     debugPrintStack(stackTrace: stackTrace);
   }
+  // A previous process may have died mid-delivery: restart its GPS stream
+  // silently (no permission dialogs) so pings keep flowing after relaunch.
+  try {
+    await DeliveryTrackerService.instance.resumeFromSaved();
+  } catch (error, stackTrace) {
+    debugPrint('Delivery tracking resume failed: $error');
+    debugPrintStack(stackTrace: stackTrace);
+  }
 }
 
 void configLoading() {
@@ -213,6 +222,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       } else {
         AppBadgeSync.sync();
       }
+      // The OS may have throttled or dropped the delivery GPS stream while
+      // backgrounded; resume silently if a delivery is still active.
+      unawaited(DeliveryTrackerService.instance.resumeFromSaved());
     }
   }
 

@@ -284,6 +284,16 @@ class _StorageCacheSheet extends StatelessWidget {
                 ],
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: Text(
+                translate('more_screen.storage_cache_policy'),
+                style: TextStyle(
+                  color: enterprise.mutedText,
+                  fontSize: 11.5,
+                ),
+              ),
+            ),
             row(
               icon: Icons.image_rounded,
               label: translate('more_screen.storage_cache_images'),

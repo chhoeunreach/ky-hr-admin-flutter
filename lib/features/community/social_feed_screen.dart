@@ -1957,7 +1957,9 @@ class _SocialStoryViewerState extends State<SocialStoryViewer> {
             durationSeconds: story['duration_seconds'],
             aspectRatio: story['aspect_ratio'],
             autoPlay: true,
-            useVideoCache: false,
+            // Stories use the same on-demand HLS cache as feed videos so
+            // already-viewed segments can replay from disk on subsequent views.
+            useVideoCache: true,
             feedPosition: index,
             muteController: _mute,
             showMuteControl: false,
@@ -4368,6 +4370,7 @@ class _SocialPostComposerState extends State<SocialPostComposer> {
   double? _aspectRatio;
   bool _metadataLoading = false;
   bool _saving = false;
+  double? _uploadProgress;
   bool _bodyEdited = false;
   String? _background;
   Timer? _draftTimer;
@@ -4616,18 +4619,18 @@ class _SocialPostComposerState extends State<SocialPostComposer> {
   Future<void> _applyPickedFiles(List<PlatformFile> files, String type,
       {bool append = false}) async {
     final max = (type == 'image'
-            ? 10
+            ? 100
             : type == 'document'
                 ? 25
-                : 100) *
+                : 2048) *
         1024 *
         1024;
     if (files.any((file) => file.size > max || file.path == null)) {
       setState(() => _error = communityText(type == 'image'
-          ? 'Select a 10 MB or smaller file.'
+          ? 'Select an image of 100 MB or smaller.'
           : type == 'document'
               ? 'Select a 25 MB or smaller file.'
-              : 'Select a 100 MB or smaller file.'));
+              : 'Select a video of 2 GB or smaller.'));
       return;
     }
     final next =
@@ -4731,6 +4734,7 @@ class _SocialPostComposerState extends State<SocialPostComposer> {
     }
     setState(() {
       _saving = true;
+      _uploadProgress = _files.isEmpty ? null : 0;
       _error = null;
     });
     if (_metadataLoading) {
@@ -4788,33 +4792,50 @@ class _SocialPostComposerState extends State<SocialPostComposer> {
       final endpoint = widget.post == null
           ? 'social-feed'
           : 'social-feed/${widget.post!['id']}';
-      final filePath = _files.length == 1 ? _file?.path : null;
-      final fileMime = _files.length == 1 ? _mime() : null;
-      final filePaths =
-          _files.length > 1 ? _files.map((file) => file.path!).toList() : null;
-      final fileMimes = _files.length > 1
-          ? _files
-              .map((file) =>
-                  _extensionMime(file.extension) ?? 'application/octet-stream')
-              .toList()
-          : null;
-      if (_thumbnailBytes != null) {
-        await _api.requestWithThumbnail('POST', endpoint,
-            data: payload,
-            filePath: filePath,
-            fileMime: fileMime,
-            filePaths: filePaths,
-            fileMimes: fileMimes,
-            thumbnailBytes: _thumbnailBytes,
-            thumbnailFileName: 'post-thumbnail.jpg',
-            thumbnailMime: 'image/jpeg');
-      } else {
+      if (_files.isNotEmpty && (_type == 'image' || _type == 'video')) {
+        final uploadedUrls = <String>[];
+        for (var index = 0; index < _files.length; index++) {
+          final file = _files[index];
+          uploadedUrls.add(await _api.uploadFeedMedia(
+            filePath: file.path!,
+            fileName: file.name,
+            mimeType: _extensionMime(file.extension) ??
+                'application/octet-stream',
+            mediaType: _type,
+            onProgress: (progress) {
+              if (mounted) {
+                setState(() => _uploadProgress =
+                    (index + progress) / _files.length);
+              }
+            },
+          ));
+        }
+        payload['media_url'] = uploadedUrls.first;
+        if (uploadedUrls.length > 1) {
+          payload['media_files_urls'] = uploadedUrls.skip(1).toList();
+        }
+        await _api.request('POST', endpoint, data: payload);
+      } else if (_files.isNotEmpty) {
+        final filePath = _files.length == 1 ? _files.first.path : null;
+        final filePaths = _files.length > 1
+            ? _files.map((file) => file.path!).toList()
+            : null;
         await _api.request('POST', endpoint,
             data: payload,
             filePath: filePath,
-            fileMime: fileMime,
+            fileMime: filePath == null
+                ? null
+                : _extensionMime(_files.first.extension),
             filePaths: filePaths,
-            fileMimes: fileMimes);
+            fileMimes: filePaths == null
+                ? null
+                : _files
+                    .map((file) =>
+                        _extensionMime(file.extension) ??
+                        'application/octet-stream')
+                    .toList());
+      } else {
+        await _api.request('POST', endpoint, data: payload);
       }
       _draftTimer?.cancel();
       await _clearDraft();
@@ -4822,7 +4843,12 @@ class _SocialPostComposerState extends State<SocialPostComposer> {
     } catch (error) {
       if (mounted) setState(() => _error = communityError(error));
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _uploadProgress = null;
+        });
+      }
     }
   }
 
@@ -5270,6 +5296,7 @@ class _SocialPostComposerState extends State<SocialPostComposer> {
         : isImage
             ? Image.file(File(file.path!),
                 fit: BoxFit.cover,
+                cacheWidth: 1200,
                 errorBuilder: (_, __, ___) => ColoredBox(
                     color: _composerWash,
                     child: Icon(Icons.image_outlined,
@@ -5339,6 +5366,7 @@ class _SocialPostComposerState extends State<SocialPostComposer> {
               child: Stack(fit: StackFit.expand, children: [
                 Image.file(File(file.path!),
                     fit: BoxFit.cover,
+                    cacheWidth: 512,
                     errorBuilder: (_, __, ___) => ColoredBox(
                         color: _composerWash,
                         child:
@@ -5811,12 +5839,23 @@ class _SocialPostComposerState extends State<SocialPostComposer> {
                               padding:
                                   const EdgeInsets.symmetric(horizontal: 16)),
                           child: _saving
-                              ? SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: colors.onSecondaryContainer))
+                              ? Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: colors
+                                                .onSecondaryContainer)),
+                                    if (_uploadProgress != null) ...[
+                                      const SizedBox(width: 8),
+                                      Text(
+                                          'Uploading ${(_uploadProgress! * 100).round()}%'),
+                                    ],
+                                  ],
+                                )
                               : Text(
                                   widget.post == null
                                       ? communityText('Publish post')

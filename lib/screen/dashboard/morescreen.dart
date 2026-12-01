@@ -242,7 +242,7 @@ class MoreScreenState extends State<MoreScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const HeaderProfile(showMenuButton: false),
+                          const HeaderProfile(showMenuButton: true),
                           if (features['social-feed'] == '1')
                             Services(
                                 translate('community.social_feed'),

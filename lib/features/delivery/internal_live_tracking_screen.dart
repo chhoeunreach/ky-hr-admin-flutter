@@ -18,7 +18,7 @@ class InternalLiveTrackingScreen extends StatefulWidget {
 }
 
 class _InternalLiveTrackingScreenState
-    extends State<InternalLiveTrackingScreen> {
+    extends State<InternalLiveTrackingScreen> with WidgetsBindingObserver {
   final DeliveryApi _api = DeliveryApi();
   List<Map<String, dynamic>> _routes = [];
   bool _loading = true;
@@ -26,20 +26,141 @@ class _InternalLiveTrackingScreenState
   bool _refreshing = false;
   int? _busyRouteId;
   Timer? _refreshTimer;
+  Timer? _reconnectTimer;
+  StreamSubscription<List<Map<String, dynamic>>>? _streamSubscription;
+  bool _streamHealthy = false;
+  int _streamReconnectAttempts = 0;
+  int _errorAttempts = 0;
+
+  /// Poll cadence while at least one vehicle is actively reporting.
+  static const Duration _activeInterval = Duration(seconds: 3);
+
+  /// Poll cadence when every route is stale/idle — nothing can change fast.
+  static const Duration _idleInterval = Duration(seconds: 20);
+
+  /// Slow safety-net poll while the SSE stream is healthy; the stream itself
+  /// delivers updates in under a second.
+  static const Duration _streamSafetyInterval = Duration(seconds: 60);
+
+  /// Error backoff: 10s → 30s → 60s (capped).
+  static const List<Duration> _errorBackoff = [
+    Duration(seconds: 10),
+    Duration(seconds: 30),
+    Duration(seconds: 60),
+  ];
+
+  /// Stream reconnect backoff: 5s → 15s → 30s (capped).
+  static const List<Duration> _reconnectBackoff = [
+    Duration(seconds: 5),
+    Duration(seconds: 15),
+    Duration(seconds: 30),
+  ];
 
   @override
   void initState() {
     super.initState();
-    _refresh();
-    _refreshTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      _refresh(showLoading: false);
+    WidgetsBinding.instance.addObserver(this);
+    _refresh().then((_) {
+      _connectStream();
+      _scheduleRefresh();
     });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _refreshTimer?.cancel();
+    _reconnectTimer?.cancel();
+    _streamSubscription?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Stop burning network/battery while backgrounded; reconnect and refresh
+    // immediately on return so the list is never stale after resume.
+    if (state == AppLifecycleState.resumed) {
+      _refresh(showLoading: false).then((_) {
+        _connectStream();
+        _scheduleRefresh();
+      });
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.inactive) {
+      _refreshTimer?.cancel();
+      _refreshTimer = null;
+      _reconnectTimer?.cancel();
+      _reconnectTimer = null;
+      _streamSubscription?.cancel();
+      _streamSubscription = null;
+      _streamHealthy = false;
+    }
+  }
+
+  /// Opens the SSE stream. While healthy, polling drops to a slow safety net;
+  /// on error/end the adaptive poll cadence takes over and the stream
+  /// reconnects with backoff.
+  void _connectStream() {
+    if (!mounted || _streamSubscription != null) return;
+    _streamSubscription =
+        _api.watchInternalActiveTracking().listen(
+      (routes) {
+        if (!mounted) return;
+        _streamHealthy = true;
+        _streamReconnectAttempts = 0;
+        _errorAttempts = 0;
+        setState(() {
+          _routes = routes;
+          _loading = false;
+          _failed = false;
+        });
+        _scheduleRefresh();
+      },
+      onError: (Object error) {
+        debugPrint('Live tracking stream error: $error');
+        _handleStreamClosed(reconnectAfter: null);
+      },
+      onDone: () {
+        // Normal server close after the ~55 s stream lifetime.
+        _handleStreamClosed(reconnectAfter: const Duration(seconds: 2));
+      },
+    );
+  }
+
+  void _handleStreamClosed({Duration? reconnectAfter}) {
+    if (!mounted) return;
+    _streamHealthy = false;
+    _streamSubscription?.cancel();
+    _streamSubscription = null;
+    _scheduleRefresh();
+    final delay = reconnectAfter ??
+        _reconnectBackoff[_streamReconnectAttempts < _reconnectBackoff.length
+            ? _streamReconnectAttempts
+            : _reconnectBackoff.length - 1];
+    _streamReconnectAttempts++;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = Timer(delay, _connectStream);
+  }
+
+  Duration _nextInterval() {
+    if (_streamHealthy) return _streamSafetyInterval;
+    if (_failed) {
+      final index = _errorAttempts < _errorBackoff.length
+          ? _errorAttempts
+          : _errorBackoff.length - 1;
+      return _errorBackoff[index];
+    }
+    final anyActive = _routes.any((route) => route['location_is_stale'] != true);
+    return anyActive ? _activeInterval : _idleInterval;
+  }
+
+  void _scheduleRefresh() {
+    if (!mounted) return;
+    _refreshTimer?.cancel();
+    _refreshTimer = Timer(_nextInterval(), () async {
+      await _refresh(showLoading: false);
+      _scheduleRefresh();
+    });
   }
 
   Future<void> _refresh({bool showLoading = true}) async {
@@ -53,12 +174,14 @@ class _InternalLiveTrackingScreenState
         _routes = routes;
         _loading = false;
         _failed = false;
+        _errorAttempts = 0;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _loading = false;
         _failed = true;
+        _errorAttempts++;
       });
     } finally {
       _refreshing = false;

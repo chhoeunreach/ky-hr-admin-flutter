@@ -1,6 +1,7 @@
 import 'community_media_urls.dart';
 import 'package:cnattendance/core/ky_security/ky_http.dart';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:cnattendance/data/source/datastore/preferences.dart';
 import 'package:flutter/foundation.dart' show compute, kIsWeb;
@@ -28,6 +29,80 @@ class CommunityApi {
         fileMime: fileMime,
         filePaths: filePaths,
         fileMimes: fileMimes);
+  }
+
+  /// Upload a feed asset in small requests instead of one multi-gigabyte body.
+  Future<String> uploadFeedMedia({
+    required String filePath,
+    required String fileName,
+    required String mimeType,
+    required String mediaType,
+    void Function(double progress)? onProgress,
+  }) async {
+    const fallbackChunkBytes = 8 * 1024 * 1024;
+    final file = File(filePath);
+    final fileSize = await file.length();
+    final initialized = await request('POST', 'community-media/uploads',
+        data: {
+          'file_name': fileName,
+          'file_size': fileSize,
+          'mime_type': mimeType,
+          'media_type': mediaType,
+        });
+    final upload = initialized['data'];
+    if (upload is! Map) throw Exception('The server did not start the upload.');
+    final uploadId = '${upload['upload_id'] ?? ''}';
+    final chunkSize = int.tryParse('${upload['chunk_size'] ?? ''}') ??
+        fallbackChunkBytes;
+    final totalChunks = (fileSize + chunkSize - 1) ~/ chunkSize;
+
+    try {
+      for (var index = 0; index < totalChunks; index++) {
+        final start = index * chunkSize;
+        final length = (fileSize - start).clamp(0, chunkSize).toInt();
+        var uploaded = false;
+        Object? lastError;
+        for (var attempt = 0; attempt < 3 && !uploaded; attempt++) {
+          try {
+            await _request(
+              'POST',
+              'community-media/uploads/$uploadId/chunks',
+              data: {'chunk_index': index, 'total_chunks': totalChunks},
+              filePath: filePath,
+              fileMime: 'application/octet-stream',
+              fileFieldName: 'chunk',
+              fileStart: start,
+              fileLength: length,
+            );
+            uploaded = true;
+          } catch (error) {
+            lastError = error;
+            if (attempt < 2) {
+              await Future<void>.delayed(
+                  Duration(milliseconds: 400 * (attempt + 1)));
+            }
+          }
+        }
+        if (!uploaded) {
+          throw Exception('Upload paused at chunk ${index + 1}: $lastError');
+        }
+        onProgress?.call((index + 1) / totalChunks);
+      }
+
+      final completed =
+          await request('POST', 'community-media/uploads/$uploadId/complete');
+      final result = completed['data'];
+      final mediaUrl = result is Map ? '${result['media_url'] ?? ''}' : '';
+      if (mediaUrl.isEmpty) {
+        throw Exception('The server did not return the uploaded media URL.');
+      }
+      return mediaUrl;
+    } catch (_) {
+      try {
+        await request('DELETE', 'community-media/uploads/$uploadId');
+      } catch (_) {}
+      rethrow;
+    }
   }
 
   Future<Map<String, dynamic>> requestWithThumbnail(String method, String path,
@@ -58,7 +133,10 @@ class CommunityApi {
       List<String>? fileMimes,
       List<int>? thumbnailBytes,
       String? thumbnailFileName,
-      String? thumbnailMime}) async {
+      String? thumbnailMime,
+      String fileFieldName = 'media',
+      int? fileStart,
+      int? fileLength}) async {
     final base = await _preferences.getAppUrl();
     final token = await _preferences.getToken();
     final uri = Uri.parse('$base${Constant.API_URL}/$path');
@@ -73,8 +151,21 @@ class CommunityApi {
       upload.fields
           .addAll((data ?? {}).map((key, value) => MapEntry(key, '$value')));
       if (filePath != null) {
-        upload.files.add(await http.MultipartFile.fromPath('media', filePath,
-            contentType: fileMime == null ? null : MediaType.parse(fileMime)));
+        final contentType =
+            fileMime == null ? null : MediaType.parse(fileMime);
+        if (fileStart != null && fileLength != null) {
+          final file = File(filePath);
+          final name = filePath.split(RegExp(r'[/\\\\]')).last;
+          upload.files.add(http.MultipartFile(
+              fileFieldName, file.openRead(fileStart, fileStart + fileLength),
+              fileLength,
+              filename: name,
+              contentType: contentType));
+        } else {
+          upload.files.add(await http.MultipartFile.fromPath(
+              fileFieldName, filePath,
+              contentType: contentType));
+        }
       }
       if (filePaths != null) {
         for (var index = 0; index < filePaths.length; index++) {

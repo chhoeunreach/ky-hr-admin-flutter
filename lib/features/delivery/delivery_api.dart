@@ -186,6 +186,54 @@ class DeliveryApi {
     return list.whereType<Map<String, dynamic>>().toList();
   }
 
+  /// Real-time stream of active routes over SSE (`internal/stream`).
+  ///
+  /// Emits the full route list on every server-side change. The server holds
+  /// each stream for ~55 s then closes it; callers should simply listen
+  /// again to reconnect. On any error the caller falls back to polling
+  /// [getInternalActiveTracking].
+  Stream<List<Map<String, dynamic>>> watchInternalActiveTracking() async* {
+    final uri = await _buildUri('/internal/stream');
+    final request = http.Request('GET', uri);
+    request.headers
+      ..addAll(await _headers())
+      ..['Accept'] = 'text/event-stream';
+    final response = await KyHttp.sendRequest(request, client: _transport);
+    if (response.statusCode != 200) {
+      throw DeliveryApiException(
+        'Live tracking stream unavailable (${response.statusCode})',
+        statusCode: response.statusCode,
+      );
+    }
+
+    var buffer = '';
+    await for (final chunk in response.stream.transform(utf8.decoder)) {
+      buffer += chunk;
+      var separator = buffer.indexOf('\n\n');
+      while (separator != -1) {
+        final event = buffer.substring(0, separator);
+        buffer = buffer.substring(separator + 2);
+        final dataLine = event.split('\n').firstWhere(
+              (line) => line.startsWith('data:'),
+              orElse: () => '',
+            );
+        if (dataLine.isNotEmpty) {
+          final raw = dataLine.replaceFirst(RegExp(r'^data:\s?'), '');
+          try {
+            final decoded = jsonDecode(raw);
+            if (decoded is Map<String, dynamic>) {
+              final list = decoded['routes'] as List<dynamic>? ?? [];
+              yield list.whereType<Map<String, dynamic>>().toList();
+            }
+          } on FormatException {
+            // Ignore malformed frames; the next event resyncs the list.
+          }
+        }
+        separator = buffer.indexOf('\n\n');
+      }
+    }
+  }
+
   Future<List<Map<String, dynamic>>> getInternalTrackingBranches() async {
     final uri = await _buildUri('/internal/branches');
     final response = await KyHttp.getWithClient(

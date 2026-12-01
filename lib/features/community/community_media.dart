@@ -7,6 +7,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -1169,6 +1170,14 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
     if (controller != null && _ready) {
       controller.setVolume(_muted ? 0 : 1);
     }
+    // Start preparing the next feed video as soon as this tile becomes active.
+    // Visibility callbacks can arrive before autoplay ownership is assigned,
+    // so relying on another scroll event can leave the next tile unbuffered.
+    if (!_visible && widget.autoPlay && _manager.shouldPreload(this)) {
+      _disposeTimer?.cancel();
+      _disposeTimer = null;
+      _ensureController();
+    }
     _syncPlayback();
     setState(() {});
   }
@@ -1447,8 +1456,42 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
 
   Future<void> _openFullscreen() async {
     if (_fullscreenRefresh != null) return;
+    final restoreOrientations =
+        MediaQuery.orientationOf(context) == Orientation.landscape
+            ? const [
+                DeviceOrientation.landscapeLeft,
+                DeviceOrientation.landscapeRight
+              ]
+            : const [DeviceOrientation.portraitUp];
+    var fullscreenLandscape =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    try {
+      await SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.immersiveSticky,
+        overlays: const [],
+      );
+    } catch (_) {
+      // Full-screen playback still works if a platform rejects immersive mode.
+    }
+    if (!mounted) {
+      await SystemChrome.setPreferredOrientations(restoreOrientations);
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      return;
+    }
     final navigator = Navigator.of(context, rootNavigator: true);
     final refresh = ValueNotifier<int>(0);
+    final fullscreenControlsVisible = ValueNotifier<bool>(true);
+    Timer? fullscreenControlsTimer;
+    void revealFullscreenControls() {
+      fullscreenControlsVisible.value = true;
+      fullscreenControlsTimer?.cancel();
+      fullscreenControlsTimer = Timer(const Duration(seconds: 4), () {
+        if (_controller?.value.isPlaying == true) {
+          fullscreenControlsVisible.value = false;
+        }
+      });
+    }
+    revealFullscreenControls();
     _fullscreenVisibility = null;
     _playTimer?.cancel();
     _disposeTimer?.cancel();
@@ -1458,58 +1501,99 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
       fullscreenDialog: true,
       builder: (context) => Scaffold(
         backgroundColor: AppColors.black,
-        appBar: AppBar(
-          backgroundColor: AppColors.black,
-          foregroundColor: AppColors.white,
-          surfaceTintColor: Colors.transparent,
-          leading: IconButton(
-            tooltip: communityText('Close'),
-            onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.close_rounded, color: AppColors.white),
-          ),
-          title: Text(communityText('Video'),
-              style: const TextStyle(color: AppColors.white)),
-        ),
-        body: SafeArea(
-          top: false,
-          child: ValueListenableBuilder<int>(
-            valueListenable: refresh,
-            builder: (context, _, __) {
-              if (!mounted) {
-                return Center(
-                    child: Text(
-                        communityText('This media link is unavailable.'),
-                        style: const TextStyle(color: AppColors.white)));
-              }
-              final controller = _ready ? _controller : null;
-              return Column(
-                children: [
-                  Expanded(
-                    child: controller == null
-                        ? Stack(fit: StackFit.expand, children: [
-                            _thumbnailLayer(),
-                            _statusOverlay(),
-                          ])
-                        : GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: _togglePlay,
-                            child: Stack(fit: StackFit.expand, children: [
-                              _playerLayer(fit: BoxFit.contain),
-                              _pausedOverlay(),
-                            ]),
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            ValueListenableBuilder<int>(
+              valueListenable: refresh,
+              builder: (context, _, __) {
+                if (!mounted) {
+                  return Center(
+                      child: Text(
+                          communityText('This media link is unavailable.'),
+                          style: const TextStyle(color: AppColors.white)));
+                }
+                final controller = _ready ? _controller : null;
+                return ValueListenableBuilder<bool>(
+                  valueListenable: fullscreenControlsVisible,
+                  builder: (context, controlsVisible, _) => Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (controller == null)
+                        Stack(fit: StackFit.expand, children: [
+                          _thumbnailLayer(),
+                          _statusOverlay(),
+                        ])
+                      else
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            if (!controlsVisible) {
+                              revealFullscreenControls();
+                              return;
+                            }
+                            revealFullscreenControls();
+                            _togglePlay();
+                          },
+                          child: Stack(fit: StackFit.expand, children: [
+                            _playerLayer(
+                                fit: fullscreenLandscape
+                                    ? BoxFit.cover
+                                    : BoxFit.contain),
+                            if (controlsVisible) _pausedOverlay(),
+                          ]),
+                        ),
+                      if (controller != null && controlsVisible)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: MediaQuery.paddingOf(context).bottom + 8,
+                          child: Listener(
+                            onPointerDown: (_) => revealFullscreenControls(),
+                            onPointerMove: (_) => revealFullscreenControls(),
+                            child: _FullscreenVideoControls(
+                              key: ObjectKey(controller),
+                              controller: controller,
+                              onTogglePlay: _togglePlay,
+                              onToggleMute: _toggleMute,
+                              isLandscape: fullscreenLandscape,
+                              onToggleOrientation: () async {
+                                fullscreenLandscape = !fullscreenLandscape;
+                                await SystemChrome.setPreferredOrientations(
+                                  fullscreenLandscape
+                                      ? const [
+                                          DeviceOrientation.landscapeLeft,
+                                          DeviceOrientation.landscapeRight,
+                                        ]
+                                      : const [DeviceOrientation.portraitUp],
+                                );
+                                refresh.value++;
+                              },
+                            ),
                           ),
+                        ),
+                      if (controlsVisible)
+                        Positioned(
+                          top: MediaQuery.paddingOf(context).top + 8,
+                          left: 12,
+                          child: Material(
+                            color: AppColors.black.withValues(alpha: .58),
+                            shape: const CircleBorder(),
+                            child: IconButton(
+                              tooltip: communityText('Close'),
+                              onPressed: () =>
+                                  Navigator.of(context).pop(),
+                              icon: const Icon(Icons.close_rounded,
+                                  color: AppColors.white),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                  if (controller != null)
-                    _FullscreenVideoControls(
-                      key: ObjectKey(controller),
-                      controller: controller,
-                      onTogglePlay: _togglePlay,
-                      onToggleMute: _toggleMute,
-                    ),
-                ],
-              );
-            },
-          ),
+                );
+              },
+            ),
+          ],
         ),
       ),
     );
@@ -1517,6 +1601,10 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
       await navigator.push(route);
       await route.completed;
     } finally {
+      fullscreenControlsTimer?.cancel();
+      fullscreenControlsVisible.dispose();
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      await SystemChrome.setPreferredOrientations(restoreOrientations);
       _manager._leaveFullscreen(this);
       _fullscreenRefresh = null;
       refresh.dispose();
@@ -1574,9 +1662,24 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
                         if (_ready) _pausedOverlay(),
                         if (_ready || widget.allowFullscreen) _topControls(),
                         if (_ready && _controller != null) _progressLayer(),
+                        if (widget.allowFullscreen) _fullscreenButton(),
                       ])))));
     });
   }
+
+  Widget _fullscreenButton() => Positioned(
+      right: 9,
+      bottom: 22,
+      child: Material(
+        color: AppColors.black.withValues(alpha: .62),
+        shape: const CircleBorder(),
+        child: IconButton(
+          tooltip: communityText('Play full screen'),
+          onPressed: _openFullscreen,
+          icon: const Icon(Icons.open_in_full_rounded,
+              color: AppColors.white, size: 23),
+        ),
+      ));
 
   Widget _thumbnailLayer() {
     final thumbnail = widget.thumbnailUrl == null
@@ -1706,18 +1809,6 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
                             : Icons.volume_up_rounded,
                         color: AppColors.white,
                         size: 18))),
-          if (widget.allowFullscreen) ...[
-            const SizedBox(width: 4),
-            Material(
-                color: AppColors.black.withValues(alpha: .5),
-                shape: const CircleBorder(),
-                child: IconButton(
-                  tooltip: communityText('Full screen'),
-                  onPressed: _openFullscreen,
-                  icon: const Icon(Icons.fullscreen_rounded,
-                      color: AppColors.white, size: 22),
-                )),
-          ],
         ]));
   }
 
@@ -1742,11 +1833,15 @@ class _FullscreenVideoControls extends StatefulWidget {
     required this.controller,
     required this.onTogglePlay,
     required this.onToggleMute,
+    required this.isLandscape,
+    required this.onToggleOrientation,
   });
 
   final VideoPlayerController controller;
   final VoidCallback onTogglePlay;
   final VoidCallback onToggleMute;
+  final bool isLandscape;
+  final VoidCallback onToggleOrientation;
 
   @override
   State<_FullscreenVideoControls> createState() =>
@@ -1836,6 +1931,14 @@ class _FullscreenVideoControlsState extends State<_FullscreenVideoControls> {
                       icon: Icon(muted
                           ? Icons.volume_off_rounded
                           : Icons.volume_up_rounded),
+                      color: AppColors.white,
+                    ),
+                    IconButton(
+                      tooltip: communityText('Rotate screen'),
+                      onPressed: widget.onToggleOrientation,
+                      icon: Icon(widget.isLandscape
+                          ? Icons.stay_current_portrait_rounded
+                          : Icons.screen_rotation_alt_rounded),
                       color: AppColors.white,
                     ),
                   ],

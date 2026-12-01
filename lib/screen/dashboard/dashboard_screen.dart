@@ -204,6 +204,7 @@ class DashboardScreenState extends State<DashboardScreen>
     final visibleRail = enterprise.layout.visibleTabIndices(railItems);
     final selectedRail = visibleRail.indexOf(_selectedRailIndex);
     final showDrawerButton = enterprise.layout.showMenuButton &&
+        _selectedRailIndex != railItems.indexOf(LayoutItem.more) &&
         !(_selectedRailIndex == 0 &&
             enterprise.layout.shows(LayoutItem.profile));
     final destinations = <NavigationRailDestination>[
@@ -590,6 +591,9 @@ class DashboardScreenState extends State<DashboardScreen>
     final homeShowsMenuInProfile = activeTabIndex == homeTabIndex &&
         enterprise.layout.showMenuButton &&
         enterprise.layout.shows(LayoutItem.profile);
+    final moreShowsMenuInProfile =
+        activeTabIndex == tabIds.indexOf(LayoutItem.more) &&
+            enterprise.layout.showMenuButton;
 
     final visibleTabs = dashboard.mobileLayoutConfigured
         ? List<int>.generate(tabIds.length, (index) => index)
@@ -645,7 +649,8 @@ class DashboardScreenState extends State<DashboardScreen>
         // Sidebar menu button pinned at the top-left corner of every tab screen.
         if (!hideMenuButton &&
             enterprise.layout.showMenuButton &&
-            !homeShowsMenuInProfile)
+            !homeShowsMenuInProfile &&
+            !moreShowsMenuInProfile)
           Positioned(
             top: 0,
             left: menuOnRight ? null : 12,
