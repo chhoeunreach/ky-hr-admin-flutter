@@ -366,7 +366,7 @@ class DeliveryApi {
     return DeliveryModel.fromJson(json['data'] as Map<String, dynamic>);
   }
 
-  /// Ping current GPS position (sent every 15-20s while delivery is active)
+  /// Ping the latest GPS fix while the delivery route is active.
   Future<bool> pingLocation({
     required int deliveryId,
     required double latitude,

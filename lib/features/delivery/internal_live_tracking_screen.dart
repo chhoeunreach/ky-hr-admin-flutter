@@ -23,6 +23,7 @@ class _InternalLiveTrackingScreenState
   List<Map<String, dynamic>> _routes = [];
   bool _loading = true;
   bool _failed = false;
+  bool _refreshing = false;
   int? _busyRouteId;
   Timer? _refreshTimer;
 
@@ -30,7 +31,7 @@ class _InternalLiveTrackingScreenState
   void initState() {
     super.initState();
     _refresh();
-    _refreshTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+    _refreshTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       _refresh(showLoading: false);
     });
   }
@@ -42,6 +43,8 @@ class _InternalLiveTrackingScreenState
   }
 
   Future<void> _refresh({bool showLoading = true}) async {
+    if (_refreshing) return;
+    _refreshing = true;
     if (showLoading && mounted) setState(() => _loading = true);
     try {
       final routes = await _api.getInternalActiveTracking();
@@ -57,6 +60,8 @@ class _InternalLiveTrackingScreenState
         _loading = false;
         _failed = true;
       });
+    } finally {
+      _refreshing = false;
     }
   }
 

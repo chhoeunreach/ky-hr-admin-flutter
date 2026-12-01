@@ -13,8 +13,8 @@ class DeliveryTrackerService {
   static final DeliveryTrackerService instance = DeliveryTrackerService._();
 
   static const String _prefActiveDeliveryIdKey = 'ky_active_delivery_id';
-  static const int _minimumMovementMeters = 10;
-  static const Duration _heartbeatInterval = Duration(seconds: 30);
+  static const int _minimumMovementMeters = 5;
+  static const Duration _heartbeatInterval = Duration(seconds: 20);
 
   final DeliveryApi _api = DeliveryApi();
   StreamSubscription<Position>? _positionSubscription;
@@ -22,6 +22,7 @@ class DeliveryTrackerService {
   int? _activeDeliveryId;
   bool _isPinging = false;
   Position? _lastPingedPosition;
+  Position? _pendingPosition;
   DateTime? _lastPingTime;
 
   final ValueNotifier<Position?> currentPosition =
@@ -43,6 +44,7 @@ class DeliveryTrackerService {
     _heartbeatTimer?.cancel();
     _activeDeliveryId = deliveryId;
     _lastPingedPosition = null;
+    _pendingPosition = null;
     _lastPingTime = null;
     trackingError.value = null;
 
@@ -122,13 +124,15 @@ class DeliveryTrackerService {
     if (Platform.isAndroid) {
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: _minimumMovementMeters,
-        intervalDuration: const Duration(seconds: 10),
+        distanceFilter: 0,
+        intervalDuration: const Duration(seconds: 5),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: 'កំពុងដឹកជញ្ជូន',
           notificationText: 'KY CHECKIN កំពុងតាមដានទីតាំងក្នុងពេលដឹក',
           notificationChannelName: 'Delivery location tracking',
-          enableWakeLock: false,
+          // Hold the CPU awake only while an active route is being tracked;
+          // otherwise Android can batch GPS fixes until the screen wakes.
+          enableWakeLock: true,
           setOngoing: true,
         ),
       );
@@ -137,7 +141,7 @@ class DeliveryTrackerService {
     if (Platform.isIOS) {
       return AppleSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: _minimumMovementMeters,
+        distanceFilter: 0,
         activityType: ActivityType.otherNavigation,
         pauseLocationUpdatesAutomatically: false,
         allowBackgroundLocationUpdates: true,
@@ -147,7 +151,7 @@ class DeliveryTrackerService {
 
     return const LocationSettings(
       accuracy: LocationAccuracy.high,
-      distanceFilter: _minimumMovementMeters,
+      distanceFilter: 0,
     );
   }
 
@@ -158,6 +162,7 @@ class DeliveryTrackerService {
     _heartbeatTimer = null;
     _activeDeliveryId = null;
     _lastPingedPosition = null;
+    _pendingPosition = null;
     _lastPingTime = null;
     isTracking.value = false;
     trackingError.value = null;
@@ -174,7 +179,7 @@ class DeliveryTrackerService {
   Future<void> _handlePosition(Position position, {bool force = false}) async {
     currentPosition.value = position;
     final deliveryId = _activeDeliveryId;
-    if (deliveryId == null || _isPinging) return;
+    if (deliveryId == null) return;
 
     final now = DateTime.now();
     final hasMoved = _lastPingedPosition == null ||
@@ -189,24 +194,46 @@ class DeliveryTrackerService {
         now.difference(_lastPingTime!) >= _heartbeatInterval;
     if (!force && !hasMoved && !heartbeatDue) return;
 
+    // Keep the newest fix while a network request is in flight. Dropping every
+    // callback during a slow request caused the map to jump from start to end.
+    _pendingPosition = position;
+    await _flushPendingPosition(deliveryId);
+  }
+
+  Future<void> _flushPendingPosition(int deliveryId) async {
+    if (_isPinging) return;
     _isPinging = true;
     try {
-      final success = await _api.pingLocation(
-        deliveryId: deliveryId,
-        latitude: position.latitude,
-        longitude: position.longitude,
-        heading: position.heading,
-        speed: position.speed,
-      );
-      if (success && _activeDeliveryId == deliveryId) {
-        _lastPingedPosition = position;
-        _lastPingTime = now;
-        trackingError.value = null;
+      while (_pendingPosition != null && _activeDeliveryId == deliveryId) {
+        final position = _pendingPosition!;
+        _pendingPosition = null;
+        final success = await _api.pingLocation(
+          deliveryId: deliveryId,
+          latitude: position.latitude,
+          longitude: position.longitude,
+          heading: position.heading,
+          speed: position.speed,
+        );
+        if (success && _activeDeliveryId == deliveryId) {
+          _lastPingedPosition = position;
+          _lastPingTime = DateTime.now();
+          trackingError.value = null;
+        } else {
+          // Retry the latest known position on the next GPS fix/heartbeat.
+          _pendingPosition ??= position;
+          break;
+        }
       }
     } catch (error) {
       debugPrint('GPS Ping Error: $error');
     } finally {
       _isPinging = false;
+      final nextDeliveryId = _activeDeliveryId;
+      if (nextDeliveryId != null &&
+          nextDeliveryId != deliveryId &&
+          _pendingPosition != null) {
+        unawaited(_flushPendingPosition(nextDeliveryId));
+      }
     }
   }
 
