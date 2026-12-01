@@ -1481,6 +1481,7 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
     final navigator = Navigator.of(context, rootNavigator: true);
     final refresh = ValueNotifier<int>(0);
     final fullscreenControlsVisible = ValueNotifier<bool>(true);
+    final fullscreenTransform = TransformationController();
     Timer? fullscreenControlsTimer;
     void revealFullscreenControls() {
       fullscreenControlsVisible.value = true;
@@ -1536,10 +1537,20 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
                             _togglePlay();
                           },
                           child: Stack(fit: StackFit.expand, children: [
-                            _playerLayer(
-                                fit: fullscreenLandscape
-                                    ? BoxFit.cover
-                                    : BoxFit.contain),
+                            InteractiveViewer(
+                              transformationController: fullscreenTransform,
+                              minScale: 1,
+                              maxScale: 4,
+                              panEnabled: true,
+                              scaleEnabled: true,
+                              clipBehavior: Clip.hardEdge,
+                              onInteractionStart: (_) =>
+                                  revealFullscreenControls(),
+                              child: _playerLayer(
+                                  fit: fullscreenLandscape
+                                      ? BoxFit.cover
+                                      : BoxFit.contain),
+                            ),
                             if (controlsVisible) _pausedOverlay(),
                           ]),
                         ),
@@ -1603,6 +1614,7 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
     } finally {
       fullscreenControlsTimer?.cancel();
       fullscreenControlsVisible.dispose();
+      fullscreenTransform.dispose();
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       await SystemChrome.setPreferredOrientations(restoreOrientations);
       _manager._leaveFullscreen(this);
