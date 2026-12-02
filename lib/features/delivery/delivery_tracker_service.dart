@@ -13,8 +13,11 @@ class DeliveryTrackerService {
   static final DeliveryTrackerService instance = DeliveryTrackerService._();
 
   static const String _prefActiveDeliveryIdKey = 'ky_active_delivery_id';
-  static const int _minimumMovementMeters = 5;
-  static const Duration _heartbeatInterval = Duration(seconds: 20);
+  // Keep the customer/internal map current while avoiding a network update for
+  // every small GPS fluctuation. Platform streams use a 10-second Android
+  // interval and a 15-meter movement threshold where supported.
+  static const int _minimumMovementMeters = 15;
+  static const Duration _heartbeatInterval = Duration(seconds: 45);
 
   /// Backoff schedule used when a location ping cannot reach the server.
   /// The latest fix stays pending; these delays only control retry timing.
@@ -59,9 +62,11 @@ class DeliveryTrackerService {
     }
 
     await _positionSubscription?.cancel();
+    _positionSubscription = null;
     _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
     _cancelRetry();
-    _activeDeliveryId = deliveryId;
+    _activeDeliveryId = null;
     _lastPingedPosition = null;
     _pendingPosition = null;
     _lastPingTime = null;
@@ -70,8 +75,7 @@ class DeliveryTrackerService {
     trackingError.value = null;
 
     if (!await Geolocator.isLocationServiceEnabled()) {
-      trackingError.value = 'សូមបើក Location/GPS ដើម្បីតាមដានការដឹកជញ្ជូន។';
-      isTracking.value = false;
+      await _failToStart('សូមបើក Location/GPS ដើម្បីតាមដានការដឹកជញ្ជូន។');
       return false;
     }
 
@@ -81,12 +85,13 @@ class DeliveryTrackerService {
     }
     if (permission == LocationPermission.denied ||
         permission == LocationPermission.deniedForever) {
-      trackingError.value = 'សូមអនុញ្ញាត Location ដើម្បីតាមដានការដឹកជញ្ជូន។';
-      isTracking.value = false;
+      await _failToStart('សូមអនុញ្ញាត Location ដើម្បីតាមដានការដឹកជញ្ជូន។');
       return false;
     }
 
-    if (promptForPermissions && Platform.isIOS && permission != LocationPermission.always) {
+    if (promptForPermissions &&
+        Platform.isIOS &&
+        permission != LocationPermission.always) {
       final alwaysPermission = await Permission.locationAlways.request();
       if (alwaysPermission.isGranted) {
         permission = LocationPermission.always;
@@ -107,6 +112,7 @@ class DeliveryTrackerService {
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_prefActiveDeliveryIdKey, deliveryId);
+    _activeDeliveryId = deliveryId;
     isTracking.value = true;
 
     final locationSettings = _locationSettings();
@@ -147,8 +153,8 @@ class DeliveryTrackerService {
     if (Platform.isAndroid) {
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 0,
-        intervalDuration: const Duration(seconds: 5),
+        distanceFilter: _minimumMovementMeters,
+        intervalDuration: const Duration(seconds: 10),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: 'កំពុងដឹកជញ្ជូន',
           notificationText: 'KY CHECKIN កំពុងតាមដានទីតាំងក្នុងពេលដឹក',
@@ -164,9 +170,9 @@ class DeliveryTrackerService {
     if (Platform.isIOS) {
       return AppleSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 0,
-        activityType: ActivityType.otherNavigation,
-        pauseLocationUpdatesAutomatically: false,
+        distanceFilter: _minimumMovementMeters,
+        activityType: ActivityType.automotiveNavigation,
+        pauseLocationUpdatesAutomatically: true,
         allowBackgroundLocationUpdates: true,
         showBackgroundLocationIndicator: true,
       );
@@ -193,6 +199,14 @@ class DeliveryTrackerService {
     isTracking.value = false;
     trackingError.value = null;
 
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_prefActiveDeliveryIdKey);
+  }
+
+  Future<void> _failToStart(String message) async {
+    _activeDeliveryId = null;
+    isTracking.value = false;
+    trackingError.value = message;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_prefActiveDeliveryIdKey);
   }

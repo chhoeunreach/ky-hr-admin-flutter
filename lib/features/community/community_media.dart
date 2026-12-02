@@ -72,7 +72,8 @@ Uri communityVideoPlaybackUri(Uri original, String? playbackUrl) {
 ImageProvider<Object>? communityAvatarImage(String? url, {int pixels = 96}) {
   final value = (url ?? '').trim();
   if (value.isEmpty) return null;
-  return ResizeImage.resizeIfNeeded(pixels, pixels, CachedNetworkImageProvider(value));
+  return ResizeImage.resizeIfNeeded(
+      pixels, pixels, CachedNetworkImageProvider(value));
 }
 
 class CommunityMedia extends StatelessWidget {
@@ -156,6 +157,9 @@ class CommunityMedia extends StatelessWidget {
       return _AutoplayVideo(
           uri: uri,
           playbackUri: communityVideoPlaybackUri(uri, playbackUrl),
+          offlineTitle: uri.pathSegments.isEmpty
+              ? communityText('Video')
+              : uri.pathSegments.last,
           autoPlay: autoPlay,
           useVideoCache: useVideoCache,
           compact: compact,
@@ -974,6 +978,7 @@ class _AutoplayVideo extends StatefulWidget {
   const _AutoplayVideo({
     required this.uri,
     required this.playbackUri,
+    required this.offlineTitle,
     required this.autoPlay,
     required this.useVideoCache,
     required this.compact,
@@ -993,6 +998,7 @@ class _AutoplayVideo extends StatefulWidget {
 
   final Uri uri;
   final Uri playbackUri;
+  final String offlineTitle;
   final bool autoPlay;
   final bool useVideoCache;
   final bool compact;
@@ -1029,6 +1035,9 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
   VisibilityInfo? _fullscreenVisibility;
   Timer? _playTimer;
   Timer? _disposeTimer;
+  Timer? _bufferingIndicatorTimer;
+  Timer? _bufferedSeekTimer;
+  bool _showBufferingIndicator = false;
   bool _visible = false;
   bool _userPaused = false;
   bool _initializing = false;
@@ -1044,9 +1053,14 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
   DateTime? _bufferingSince;
   DateTime? _playingSince;
   DateTime? _rememberedAt;
+  bool _offlineDownloadRequested = false;
   int _initializationEpoch = 0;
 
   String get _mediaId => widget.playbackUri.toString();
+
+  bool get _canDownloadOffline =>
+      widget.useVideoCache &&
+      CommunityVideoCache.instance.supportsOffline(widget.playbackUri);
 
   int get _feedPosition => widget.feedPosition ?? 0;
 
@@ -1099,6 +1113,8 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
     _usingFallback = false;
     _bypassCache = false;
     _cacheInUse = false;
+    _offlineDownloadRequested = false;
+    _resetBufferingIndicator();
     _firstFrameReported = false;
     _resumePosition = null;
     _lastPosition = Duration.zero;
@@ -1118,6 +1134,7 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
   void dispose() {
     _playTimer?.cancel();
     _disposeTimer?.cancel();
+    _resetBufferingIndicator();
     _manager.removeListener(_onManagerChanged);
     widget.muteController?.removeListener(_onMuteChanged);
     _rememberPosition(force: true);
@@ -1279,6 +1296,8 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
     _initializing = false;
     _ready = false;
     _firstFrameReported = false;
+    _offlineDownloadRequested = false;
+    _resetBufferingIndicator();
     controller?.removeListener(_onPlayerChanged);
     controller?.dispose();
     _updatePlayerView(() {});
@@ -1327,6 +1346,7 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
         _ready = true;
       });
       controller.addListener(_onPlayerChanged);
+      _syncBufferingIndicator();
       _syncPlayback();
     } catch (_) {
       if (!mounted || !identical(_controller, controller)) return;
@@ -1354,11 +1374,63 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
     }
   }
 
+  void _resetBufferingIndicator() {
+    _bufferingIndicatorTimer?.cancel();
+    _bufferingIndicatorTimer = null;
+    _bufferedSeekTimer?.cancel();
+    _bufferedSeekTimer = null;
+    _showBufferingIndicator = false;
+  }
+
+  void _syncBufferingIndicator() {
+    if (_controller?.value.isBuffering != true || _bufferedSeekTimer != null) {
+      _bufferingIndicatorTimer?.cancel();
+      _bufferingIndicatorTimer = null;
+      if (_showBufferingIndicator) {
+        _updatePlayerView(() => _showBufferingIndicator = false);
+      }
+      return;
+    }
+    if (_showBufferingIndicator || _bufferingIndicatorTimer != null) return;
+    _bufferingIndicatorTimer = Timer(const Duration(milliseconds: 250), () {
+      _bufferingIndicatorTimer = null;
+      _updatePlayerView(() => _showBufferingIndicator = true);
+    });
+  }
+
+  void _seekTo(Duration requestedPosition) {
+    final controller = _controller;
+    if (!_ready || controller == null) return;
+    final value = controller.value;
+    final position = requestedPosition < Duration.zero
+        ? Duration.zero
+        : requestedPosition > value.duration
+            ? value.duration
+            : requestedPosition;
+    final cache = CommunityVideoCache.instance;
+    final savedOffline = _cacheInUse &&
+        cache.offlineProgress.value[cache.videoId(widget.playbackUri)]?.ready ==
+            true;
+    final buffered = value.buffered
+        .any((range) => range.start <= position && position <= range.end);
+    _bufferedSeekTimer?.cancel();
+    _bufferedSeekTimer = null;
+    if (savedOffline || buffered) {
+      _bufferedSeekTimer = Timer(const Duration(milliseconds: 500), () {
+        _bufferedSeekTimer = null;
+        _syncBufferingIndicator();
+      });
+    }
+    _syncBufferingIndicator();
+    unawaited(controller.seekTo(position));
+  }
+
   void _onPlayerChanged() {
     final controller = _controller;
     if (!mounted || controller == null) return;
     final value = controller.value;
     if (!value.hasError) {
+      _syncBufferingIndicator();
       _lastPosition = value.position;
       if (value.isBuffering) {
         if (_bufferingSince == null) _bufferingSince = DateTime.now();
@@ -1392,6 +1464,17 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
       }
       if (value.isPlaying) _rememberPosition();
       _reportPlayState(value.isPlaying && !value.isBuffering);
+      if (value.isPlaying &&
+          !value.isBuffering &&
+          value.position > Duration.zero &&
+          !_offlineDownloadRequested &&
+          _canDownloadOffline) {
+        _offlineDownloadRequested = true;
+        unawaited(CommunityVideoCache.instance.downloadForOffline(
+            widget.playbackUri,
+            title: widget.offlineTitle,
+            automatic: true));
+      }
       return;
     }
     controller.removeListener(_onPlayerChanged);
@@ -1492,6 +1575,7 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
         }
       });
     }
+
     revealFullscreenControls();
     _fullscreenVisibility = null;
     _playTimer?.cancel();
@@ -1551,7 +1635,7 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
                                       ? BoxFit.cover
                                       : BoxFit.contain),
                             ),
-                            if (controlsVisible) _pausedOverlay(),
+                            _pausedOverlay(showPlayButton: controlsVisible),
                           ]),
                         ),
                       if (controller != null && controlsVisible)
@@ -1565,6 +1649,7 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
                             child: _FullscreenVideoControls(
                               key: ObjectKey(controller),
                               controller: controller,
+                              onSeek: _seekTo,
                               onTogglePlay: _togglePlay,
                               onToggleMute: _toggleMute,
                               isLandscape: fullscreenLandscape,
@@ -1592,12 +1677,17 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
                             shape: const CircleBorder(),
                             child: IconButton(
                               tooltip: communityText('Close'),
-                              onPressed: () =>
-                                  Navigator.of(context).pop(),
+                              onPressed: () => Navigator.of(context).pop(),
                               icon: const Icon(Icons.close_rounded,
                                   color: AppColors.white),
                             ),
                           ),
+                        ),
+                      if (controlsVisible && _canDownloadOffline)
+                        Positioned(
+                          top: MediaQuery.paddingOf(context).top + 8,
+                          right: 12,
+                          child: _offlineButton(),
                         ),
                     ],
                   ),
@@ -1772,13 +1862,14 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
     return const SizedBox.shrink();
   }
 
-  Widget _pausedOverlay() {
+  Widget _pausedOverlay({bool showPlayButton = true}) {
     final controller = _controller;
     if (controller == null) return const SizedBox.shrink();
     return ValueListenableBuilder<VideoPlayerValue>(
         valueListenable: controller,
         builder: (context, value, _) {
           if (value.isBuffering) {
+            if (!_showBufferingIndicator) return const SizedBox.shrink();
             return const Center(
                 child: SizedBox(
                     width: 30,
@@ -1786,7 +1877,9 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
                     child: CircularProgressIndicator(
                         color: AppColors.white, strokeWidth: 2)));
           }
-          if (value.isPlaying) return const SizedBox.shrink();
+          if (!showPlayButton || value.isPlaying) {
+            return const SizedBox.shrink();
+          }
           return Center(
               child: Material(
                   color: AppColors.black.withValues(alpha: .42),
@@ -1808,6 +1901,7 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
           if (_ready && !widget.compact && duration != null)
             _MediaBadge(icon: Icons.play_circle_fill_rounded, label: duration),
           const Spacer(),
+          if (_canDownloadOffline) _offlineButton(),
           if (widget.showMuteControl && _ready)
             Material(
                 color: AppColors.black.withValues(alpha: .5),
@@ -1824,18 +1918,137 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
         ]));
   }
 
+  Widget _offlineButton() {
+    final cache = CommunityVideoCache.instance;
+    final id = cache.videoId(widget.playbackUri);
+    return ValueListenableBuilder<Map<String, OfflineVideoProgress>>(
+      valueListenable: cache.offlineProgress,
+      builder: (context, statuses, _) {
+        final status = statuses[id] ?? const OfflineVideoProgress();
+        final tooltip = status.ready
+            ? communityText('Saved for offline')
+            : status.downloading
+                ? communityText('Saving video offline')
+                : communityText('Download for offline');
+        return Row(mainAxisSize: MainAxisSize.min, children: [
+          if (status.downloading)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Text('${(status.fraction * 100).round()}%',
+                  style: const TextStyle(
+                      color: AppColors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700)),
+            ),
+          Material(
+            color: AppColors.black.withValues(alpha: .5),
+            shape: const CircleBorder(),
+            child: IconButton(
+              tooltip: tooltip,
+              onPressed: status.ready || status.downloading
+                  ? null
+                  : () => unawaited(cache.downloadForOffline(widget.playbackUri,
+                      title: widget.offlineTitle)),
+              icon: status.downloading
+                  ? SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                          value: status.totalSegments == 0
+                              ? null
+                              : status.fraction,
+                          strokeWidth: 2,
+                          color: AppColors.white))
+                  : Icon(
+                      status.ready
+                          ? Icons.download_done_rounded
+                          : status.failed
+                              ? Icons.download_rounded
+                              : Icons.download_for_offline_rounded,
+                      color: AppColors.white,
+                      size: 18),
+            ),
+          ),
+        ]);
+      },
+    );
+  }
+
   Widget _progressLayer() {
     return Positioned(
         left: 0,
         right: 0,
         bottom: 0,
-        child: VideoProgressIndicator(_controller!,
-            allowScrubbing: true,
-            padding: const EdgeInsets.symmetric(vertical: 5),
-            colors: const VideoProgressColors(
-                playedColor: AppColors.customFF1769E8,
-                bufferedColor: AppColors.white24,
-                backgroundColor: AppColors.white54)));
+        child: _InlineVideoProgress(
+          key: ObjectKey(_controller),
+          controller: _controller!,
+          onSeek: _seekTo,
+        ));
+  }
+}
+
+class _InlineVideoProgress extends StatefulWidget {
+  const _InlineVideoProgress({
+    super.key,
+    required this.controller,
+    required this.onSeek,
+  });
+
+  final VideoPlayerController controller;
+  final ValueChanged<Duration> onSeek;
+
+  @override
+  State<_InlineVideoProgress> createState() => _InlineVideoProgressState();
+}
+
+class _InlineVideoProgressState extends State<_InlineVideoProgress> {
+  double? _dragFraction;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, constraints) {
+      double fractionAt(double x) => (x / constraints.maxWidth).clamp(0.0, 1.0);
+
+      void seek(double fraction) {
+        widget.onSeek(widget.controller.value.duration * fraction);
+      }
+
+      final dragFraction = _dragFraction;
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: (details) => seek(fractionAt(details.localPosition.dx)),
+        onHorizontalDragStart: (details) {
+          setState(() => _dragFraction = fractionAt(details.localPosition.dx));
+        },
+        onHorizontalDragUpdate: (details) {
+          setState(() => _dragFraction = fractionAt(details.localPosition.dx));
+        },
+        onHorizontalDragEnd: (details) {
+          final position = _dragFraction;
+          setState(() => _dragFraction = null);
+          if (position != null) seek(position);
+        },
+        onHorizontalDragCancel: () => setState(() => _dragFraction = null),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          child: dragFraction == null
+              ? VideoProgressIndicator(
+                  widget.controller,
+                  allowScrubbing: false,
+                  padding: EdgeInsets.zero,
+                  colors: const VideoProgressColors(
+                      playedColor: AppColors.customFF1769E8,
+                      bufferedColor: AppColors.white24,
+                      backgroundColor: AppColors.white54),
+                )
+              : LinearProgressIndicator(
+                  value: dragFraction,
+                  color: AppColors.customFF1769E8,
+                  backgroundColor: AppColors.white54,
+                ),
+        ),
+      );
+    });
   }
 }
 
@@ -1843,6 +2056,7 @@ class _FullscreenVideoControls extends StatefulWidget {
   const _FullscreenVideoControls({
     super.key,
     required this.controller,
+    required this.onSeek,
     required this.onTogglePlay,
     required this.onToggleMute,
     required this.isLandscape,
@@ -1850,6 +2064,7 @@ class _FullscreenVideoControls extends StatefulWidget {
   });
 
   final VideoPlayerController controller;
+  final ValueChanged<Duration> onSeek;
   final VoidCallback onTogglePlay;
   final VoidCallback onToggleMute;
   final bool isLandscape;
@@ -1864,9 +2079,7 @@ class _FullscreenVideoControlsState extends State<_FullscreenVideoControls> {
   double? _dragPosition;
 
   void _seek(double milliseconds) {
-    final duration = widget.controller.value.duration.inMilliseconds;
-    final position = milliseconds.round().clamp(0, duration).toInt();
-    unawaited(widget.controller.seekTo(Duration(milliseconds: position)));
+    widget.onSeek(Duration(milliseconds: milliseconds.round()));
   }
 
   String _time(double milliseconds) =>

@@ -43,7 +43,8 @@ class AppCacheService {
     try {
       await DefaultCacheManager().emptyCache();
     } catch (error) {
-      if (kDebugMode) debugPrint('AppCacheService: image cache clear failed: $error');
+      if (kDebugMode)
+        debugPrint('AppCacheService: image cache clear failed: $error');
     }
     try {
       final directory = await _imageCacheDirectory();
@@ -65,7 +66,8 @@ class AppCacheService {
       imageCache.clear();
       imageCache.clearLiveImages();
     } catch (error) {
-      if (kDebugMode) debugPrint('AppCacheService: memory image clear failed: $error');
+      if (kDebugMode)
+        debugPrint('AppCacheService: memory image clear failed: $error');
     }
   }
 
@@ -74,9 +76,16 @@ class AppCacheService {
     try {
       await _videoCache.clear();
     } catch (error) {
-      if (kDebugMode) debugPrint('AppCacheService: video cache clear failed: $error');
+      if (kDebugMode)
+        debugPrint('AppCacheService: video cache clear failed: $error');
     }
   }
+
+  Future<List<OfflineVideoRecord>> offlineVideos() =>
+      _videoCache.offlineVideos();
+
+  Future<void> deleteOfflineVideo(String id) =>
+      _videoCache.deleteOfflineVideo(id);
 
   /// Clears every cache type and returns the refreshed breakdown.
   Future<CacheBreakdown> clearAll() async {
@@ -100,7 +109,8 @@ class AppCacheService {
       }
       return total;
     } catch (error) {
-      if (kDebugMode) debugPrint('AppCacheService: image measure failed: $error');
+      if (kDebugMode)
+        debugPrint('AppCacheService: image measure failed: $error');
       return 0;
     }
   }
@@ -109,7 +119,8 @@ class AppCacheService {
     try {
       return await _videoCache.sizeBytes();
     } catch (error) {
-      if (kDebugMode) debugPrint('AppCacheService: video measure failed: $error');
+      if (kDebugMode)
+        debugPrint('AppCacheService: video measure failed: $error');
       return 0;
     }
   }

@@ -4,11 +4,52 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// On-demand cache for our immutable HLS playlists and transport stream segments.
-/// A loopback server lets both native players reuse a storage-aware disk cache.
+@immutable
+class OfflineVideoProgress {
+  const OfflineVideoProgress({
+    this.downloading = false,
+    this.ready = false,
+    this.completedSegments = 0,
+    this.totalSegments = 0,
+    this.failed = false,
+  });
+
+  final bool downloading;
+  final bool ready;
+  final int completedSegments;
+  final int totalSegments;
+  final bool failed;
+
+  double get fraction => ready
+      ? 1
+      : totalSegments == 0
+          ? 0
+          : (completedSegments / totalSegments).clamp(0.0, 1.0);
+}
+
+@immutable
+class OfflineVideoRecord {
+  const OfflineVideoRecord({
+    required this.id,
+    required this.title,
+    required this.source,
+    required this.ready,
+    required this.bytes,
+  });
+
+  final String id;
+  final String title;
+  final Uri source;
+  final bool ready;
+  final int bytes;
+}
+
+/// Persistent cache for immutable HLS playlists and transport stream segments.
+/// A loopback server lets native players reuse downloads, including offline.
 class CommunityVideoCache {
   CommunityVideoCache(
       {Directory? directory,
@@ -26,29 +67,237 @@ class CommunityVideoCache {
   final _client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   final _roots = <String, Uri>{};
   final _pending = <String, Future<File>>{};
+  final _offlineDownloads = <String, Future<void>>{};
+  final _queuedAutomaticDownloads = <String, Completer<void>>{};
+  final _videoFiles = <String, Set<String>>{};
+  final _videoSources = <String, String>{};
+  final _videoTitles = <String, String>{};
+  final _videoReady = <String>{};
+  final _cancelledOfflineDownloads = <String>{};
+  final ValueNotifier<Map<String, OfflineVideoProgress>> offlineProgress =
+      ValueNotifier(const {});
   final _token = List.generate(24, (_) => Random.secure().nextInt(256))
       .map((n) => n.toRadixString(16).padLeft(2, '0'))
       .join();
   HttpServer? _server;
   Future<void>? _starting;
   Future<void>? _trimming;
+  Future<void>? _indexLoading;
+  Future<void> _indexWrites = Future.value();
+  Future<void> _automaticDownloadTail = Future.value();
   bool _closed = false;
+  bool _clearing = false;
   bool _legacyCleanupDone = false;
 
   static bool _fileName(String name) =>
       RegExp(r'^(?:master|[0-9]+)\.m3u8$|^[0-9]+_[0-9]+\.ts$').hasMatch(name);
 
+  String videoId(Uri source) =>
+      sha256.convert(utf8.encode(source.resolve('.').toString())).toString();
+
+  Future<void> _loadIndex() async {
+    if (_indexLoading != null) {
+      await _indexLoading;
+      return;
+    }
+    final task = () async {
+      try {
+        final file =
+            File('${(await _resolveDirectory()).path}/offline-index.json');
+        if (!await file.exists()) return;
+        final data = jsonDecode(await file.readAsString());
+        if (data is! Map) return;
+        for (final entry in (data['videos'] as Map? ?? const {}).entries) {
+          final id = entry.key.toString();
+          final value = entry.value;
+          if (value is! Map) continue;
+          _videoFiles[id] = (value['files'] as List? ?? const [])
+              .map((name) => name.toString())
+              .toSet();
+          final storedSource = Uri.tryParse(value['source']?.toString() ?? '');
+          final source = storedSource != null &&
+                  !storedSource.path.endsWith('/master.m3u8') &&
+                  storedSource.path.endsWith('/')
+              ? storedSource.resolve('master.m3u8')
+              : storedSource;
+          _videoSources[id] = source?.toString() ?? '';
+          _videoTitles[id] = value['title']?.toString() ?? 'Video';
+          if (value['ready'] == true) {
+            _videoReady.add(id);
+            _setProgress(id, const OfflineVideoProgress(ready: true));
+          }
+        }
+      } catch (_) {
+        // A damaged index must not prevent cached files from playing.
+      }
+    }();
+    _indexLoading = task;
+    await task;
+  }
+
+  void _setProgress(String id, OfflineVideoProgress progress) {
+    offlineProgress.value = {...offlineProgress.value, id: progress};
+  }
+
+  Future<void> _saveIndex() async {
+    if (_videoFiles.isEmpty) {
+      _indexWrites = _indexWrites.catchError((_) {}).then((_) async {
+        try {
+          final file =
+              File('${(await _resolveDirectory()).path}/offline-index.json');
+          if (await file.exists()) await file.delete();
+        } catch (_) {}
+      });
+      await _indexWrites;
+      return;
+    }
+    final snapshot = {
+      'videos': {
+        for (final id in _videoFiles.keys)
+          id: {
+            'files': _videoFiles[id]!.toList(),
+            'source': _videoSources[id],
+            'title': _videoTitles[id],
+            'ready': _videoReady.contains(id),
+          }
+      }
+    };
+    _indexWrites = _indexWrites.catchError((_) {}).then((_) async {
+      try {
+        final file =
+            File('${(await _resolveDirectory()).path}/offline-index.json');
+        final temporary = File('${file.path}.part');
+        await temporary.writeAsString(jsonEncode(snapshot), flush: true);
+        await temporary.rename(file.path);
+      } catch (_) {
+        // Index persistence is best effort; media remains playable in cache.
+      }
+    });
+    await _indexWrites;
+  }
+
+  Future<void> _trackFile(String id, Uri uri) async {
+    await _loadIndex();
+    final filename = _path(uri).uri.pathSegments.last;
+    final files = _videoFiles.putIfAbsent(id, () => <String>{});
+    if (!files.add(filename)) return;
+    _videoSources.putIfAbsent(
+        id, () => _roots[id]?.resolve('master.m3u8').toString() ?? '');
+    _videoTitles.putIfAbsent(id, () => 'Video ${id.substring(0, 8)}');
+    // Persist the source/title once. Segment lists are checkpointed after an
+    // offline download completes to avoid synchronous metadata I/O per segment.
+    if (files.length == 1) await _saveIndex();
+  }
+
+  Future<List<OfflineVideoRecord>> offlineVideos() async {
+    await _resolveDirectory();
+    await _loadIndex();
+    final records = <OfflineVideoRecord>[];
+    for (final id in _videoFiles.keys.toList()) {
+      final files = _videoFiles[id];
+      if (files == null) continue;
+      var bytes = 0;
+      final names = Set<String>.from(files);
+      final source = Uri.tryParse(_videoSources[id] ?? '');
+      if (source != null) names.addAll(await _indexedFilesForSource(source));
+      for (final name in names) {
+        try {
+          bytes += await File('${_directory!.path}/$name').length();
+        } on FileSystemException {
+          // A user may remove files outside the app.
+        }
+      }
+      if (source == null || !_videoFiles.containsKey(id)) continue;
+      records.add(OfflineVideoRecord(
+        id: id,
+        title: _videoTitles[id] ?? 'Video ${id.substring(0, 8)}',
+        source: source,
+        ready: _videoReady.contains(id),
+        bytes: bytes,
+      ));
+    }
+    records
+        .sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    return records;
+  }
+
+  Future<void> deleteOfflineVideo(String id) async {
+    await _resolveDirectory();
+    await _loadIndex();
+    _cancelledOfflineDownloads.add(id);
+    _queuedAutomaticDownloads.remove(id)?.complete();
+    final active = _offlineDownloads[id];
+    if (active != null) await active;
+    final names = _videoFiles.remove(id) ?? <String>{};
+    final source = Uri.tryParse(_videoSources[id] ?? '');
+    if (source != null) names.addAll(await _indexedFilesForSource(source));
+    _videoReady.remove(id);
+    _videoSources.remove(id);
+    _videoTitles.remove(id);
+    final stillOwned = _videoFiles.values.expand((files) => files).toSet();
+    for (final name in names.difference(stillOwned)) {
+      try {
+        await File('${_directory!.path}/$name').delete();
+      } on FileSystemException {
+        // A missing file is already cleared.
+      }
+    }
+    offlineProgress.value = {...offlineProgress.value}..remove(id);
+    await _saveIndex();
+    _cancelledOfflineDownloads.remove(id);
+  }
+
+  Future<Set<String>> _indexedFilesForSource(Uri source) async {
+    final root =
+        source.path.endsWith('/master.m3u8') ? source.resolve('.') : source;
+    final names = <String>{};
+    Future<String?> readCached(Uri uri) async {
+      final file = _path(uri);
+      if (!await file.exists()) return null;
+      names.add(file.uri.pathSegments.last);
+      return file.readAsString();
+    }
+
+    try {
+      final master = await readCached(root.resolve('master.m3u8'));
+      if (master == null) return names;
+      final variants = master
+          .split('\n')
+          .map((line) => line.trim())
+          .where((line) => RegExp(r'^[0-9]+\.m3u8$').hasMatch(line));
+      for (final variant in variants) {
+        final playlist = await readCached(root.resolve(variant));
+        if (playlist == null) continue;
+        for (final segment in playlist
+            .split('\n')
+            .map((line) => line.trim())
+            .where((line) => RegExp(r'^[0-9]+_[0-9]+\.ts$').hasMatch(line))) {
+          final file = _path(root.resolve(segment));
+          if (await file.exists()) names.add(file.uri.pathSegments.last);
+        }
+      }
+    } catch (_) {
+      // The index still provides a safe best-effort delete path.
+    }
+    return names;
+  }
+
+  bool supportsOffline(Uri source) =>
+      ['http', 'https'].contains(source.scheme) &&
+      source.host.isNotEmpty &&
+      source.userInfo.isEmpty &&
+      !source.hasQuery &&
+      source.path.startsWith('/storage/video-streams/') &&
+      source.path.endsWith('/master.m3u8');
+
   Future<Uri> playbackUri(Uri source) async {
-    if (!['http', 'https'].contains(source.scheme) ||
-        source.userInfo.isNotEmpty ||
-        source.hasQuery ||
-        !source.path.startsWith('/storage/video-streams/') ||
-        !source.path.endsWith('/master.m3u8')) return source;
+    if (_closed || !supportsOffline(source)) return source;
     try {
       await (_starting ??= _start());
       if (_closed) return source;
       final root = source.resolve('.');
-      final id = sha256.convert(utf8.encode(root.toString())).toString();
+      final id = videoId(source);
+      await _loadIndex();
       _roots[id] = root;
       return _local(id, 'master.m3u8');
     } catch (_) {
@@ -64,7 +313,132 @@ class CommunityVideoCache {
     if (_closed) return;
     _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     _server!.listen((request) => unawaited(_serve(request)));
-    unawaited(_trim());
+    if (maxBytes != null) unawaited(_trim());
+  }
+
+  /// Downloads every HLS rendition and segment so a completed video can play
+  /// from disk when the device is offline. The immutable stream URLs make these
+  /// files safe to keep until the user clears the cache.
+  Future<void> downloadForOffline(Uri source,
+      {String? title, bool automatic = false}) async {
+    if (_closed || _clearing || !supportsOffline(source)) return;
+    final key = videoId(source);
+    if (_cancelledOfflineDownloads.contains(key) || _videoReady.contains(key)) {
+      return;
+    }
+    final pending = _offlineDownloads[key];
+    if (pending != null) {
+      await pending;
+      return;
+    }
+    final complete = Completer<void>();
+    _offlineDownloads[key] = complete.future;
+    try {
+      if (automatic) {
+        final previous = _automaticDownloadTail;
+        final cancelled = Completer<void>();
+        _queuedAutomaticDownloads[key] = cancelled;
+        _automaticDownloadTail = previous.then((_) => complete.future);
+        await Future.any([previous, cancelled.future]);
+        _queuedAutomaticDownloads.remove(key);
+      }
+      if (_closed || _clearing || _cancelledOfflineDownloads.contains(key)) {
+        return;
+      }
+      final local = await playbackUri(source);
+      if (local == source ||
+          _closed ||
+          _clearing ||
+          _cancelledOfflineDownloads.contains(key) ||
+          _videoReady.contains(key)) {
+        return;
+      }
+      if (automatic) {
+        final cachedBytes = await sizeBytes();
+        if (cachedBytes >= await _storageAwareLimit(cachedBytes)) return;
+      }
+      _checkDownloadActive(key);
+      _videoFiles.putIfAbsent(key, () => <String>{});
+      _videoSources[key] = source.toString();
+      if (title != null && title.trim().isNotEmpty) {
+        _videoTitles[key] = title.trim();
+      }
+      _setProgress(key, const OfflineVideoProgress(downloading: true));
+      await _downloadOfflineRenditions(source.resolve('.'), key);
+      _checkDownloadActive(key);
+      _videoReady.add(key);
+      await _saveIndex();
+      _setProgress(key, const OfflineVideoProgress(ready: true));
+    } catch (_) {
+      // A partial offline download must never interrupt video playback.
+      if (_closed || _clearing || _cancelledOfflineDownloads.contains(key)) {
+        return;
+      }
+      final current = offlineProgress.value[key];
+      _setProgress(
+          key,
+          OfflineVideoProgress(
+            completedSegments: current?.completedSegments ?? 0,
+            totalSegments: current?.totalSegments ?? 0,
+            failed: true,
+          ));
+      await _saveIndex();
+    } finally {
+      _offlineDownloads.remove(key);
+      complete.complete();
+    }
+  }
+
+  void _checkDownloadActive(String owner) {
+    if (_closed || _clearing || _cancelledOfflineDownloads.contains(owner)) {
+      throw StateError('Offline video download cancelled.');
+    }
+  }
+
+  Future<void> _downloadOfflineRenditions(Uri root, String owner) async {
+    final master = await _file(root.resolve('master.m3u8'), owner: owner);
+    final variants = (await master.readAsString())
+        .split('\n')
+        .map((line) => line.trim())
+        .where((line) => RegExp(r'^[0-9]+\.m3u8$').hasMatch(line))
+        .toSet();
+    if (variants.isEmpty) throw const FormatException('Empty master playlist');
+    final allSegments = <Uri>[];
+    for (final variant in variants) {
+      _checkDownloadActive(owner);
+      final playlist = await _file(root.resolve(variant), owner: owner);
+      final lines = (await playlist.readAsString())
+          .split('\n')
+          .map((line) => line.trim())
+          .toList();
+      final segments = lines
+          .where((line) => RegExp(r'^[0-9]+_[0-9]+\.ts$').hasMatch(line))
+          .map(root.resolve)
+          .toList();
+      if (segments.isEmpty || !lines.contains('#EXT-X-ENDLIST')) {
+        throw const FormatException('Incomplete media playlist');
+      }
+      allSegments.addAll(segments);
+    }
+    var completed = 0;
+    _setProgress(
+        owner,
+        OfflineVideoProgress(
+          downloading: true,
+          totalSegments: allSegments.length,
+        ));
+    for (final segment in allSegments) {
+      _checkDownloadActive(owner);
+      await _file(segment, owner: owner);
+      completed++;
+      _setProgress(
+          owner,
+          OfflineVideoProgress(
+            downloading: true,
+            completedSegments: completed,
+            totalSegments: allSegments.length,
+          ));
+    }
   }
 
   /// Resolves the cache directory without starting the local server so storage
@@ -83,8 +457,8 @@ class CommunityVideoCache {
     if (_legacyCleanupDone) return;
     _legacyCleanupDone = true;
     try {
-      final legacy =
-          Directory('${(await getTemporaryDirectory()).path}/hrky-video-cache-v1');
+      final legacy = Directory(
+          '${(await getTemporaryDirectory()).path}/hrky-video-cache-v1');
       if (await legacy.exists()) await legacy.delete(recursive: true);
     } catch (_) {
       /* Best effort: a stale temp copy must never break playback. */
@@ -98,6 +472,7 @@ class CommunityVideoCache {
       var total = 0;
       await for (final entry in directory.list(followLinks: false)) {
         if (entry is File) {
+          if (entry.path.endsWith('/offline-index.json')) continue;
           try {
             total += (await entry.stat()).size;
           } on FileSystemException {
@@ -114,8 +489,13 @@ class CommunityVideoCache {
   /// Deletes every cached byte while keeping the local server usable; the next
   /// playback simply re-downloads from the network.
   Future<void> clear() async {
+    if (_clearing) return;
+    _clearing = true;
     try {
       final directory = await _resolveDirectory();
+      for (final id in _offlineDownloads.keys.toList()) {
+        await deleteOfflineVideo(id);
+      }
       await for (final entry in directory.list(followLinks: false)) {
         if (entry is! File) continue;
         try {
@@ -124,8 +504,16 @@ class CommunityVideoCache {
           /* Already gone or held by an in-flight download. */
         }
       }
+      _videoFiles.clear();
+      _videoSources.clear();
+      _videoTitles.clear();
+      _videoReady.clear();
+      offlineProgress.value = const {};
+      await _saveIndex();
     } catch (_) {
       /* An unavailable cache must never interrupt the app. */
+    } finally {
+      _clearing = false;
     }
   }
 
@@ -158,20 +546,24 @@ class CommunityVideoCache {
       if (!manifest && request.method == 'GET' && range == null) {
         final cached = await _cached(uri);
         if (cached != null) {
+          await _trackFile(parts[1], uri);
           await _sendFile(response, cached);
         } else if (_pending.containsKey(uri.toString())) {
-          await _sendFile(response, await _pending[uri.toString()]!);
+          final file = await _pending[uri.toString()]!;
+          await _trackFile(parts[1], uri);
+          await _sendFile(response, file);
         } else {
           final task = _download(uri, response: response);
           _pending[uri.toString()] = task;
           try {
             await task;
+            await _trackFile(parts[1], uri);
           } finally {
             _pending.remove(uri.toString());
           }
         }
       } else {
-        final file = await _file(uri);
+        final file = await _file(uri, owner: parts[1]);
         if (manifest) {
           final bytes =
               utf8.encode(_rewrite(await file.readAsString(), parts[1]));
@@ -220,7 +612,8 @@ class CommunityVideoCache {
     try {
       final stat = await file.stat();
       if (stat.type != FileSystemEntityType.file) return null;
-      if (DateTime.now().difference(stat.modified) > maxAge) {
+      if (maxBytes != null &&
+          DateTime.now().difference(stat.modified) > maxAge) {
         await file.delete();
         return null;
       }
@@ -231,17 +624,26 @@ class CommunityVideoCache {
     }
   }
 
-  Future<File> _file(Uri uri) async {
+  Future<File> _file(Uri uri, {String? owner}) async {
     final cached = await _cached(uri);
-    if (cached != null) return cached;
-    await _trim();
+    if (cached != null) {
+      if (owner != null) await _trackFile(owner, uri);
+      return cached;
+    }
+    if (maxBytes != null) await _trim();
     final key = uri.toString();
     final pending = _pending[key];
-    if (pending != null) return pending;
+    if (pending != null) {
+      final file = await pending;
+      if (owner != null) await _trackFile(owner, uri);
+      return file;
+    }
     final task = _download(uri);
     _pending[key] = task;
     try {
-      return await task;
+      final file = await task;
+      if (owner != null) await _trackFile(owner, uri);
+      return file;
     } finally {
       _pending.remove(key);
     }
@@ -293,7 +695,7 @@ class CommunityVideoCache {
         throw const FormatException('Invalid playlist');
       }
       await partial.rename(file.path);
-      unawaited(_trim());
+      if (maxBytes != null) unawaited(_trim());
       return file;
     } finally {
       await sink?.close();
@@ -375,10 +777,9 @@ class CommunityVideoCache {
     try {
       final info = await _storageChannel
           .invokeMapMethod<String, Object?>('getStorageInfo');
-      final available =
-          (info?['availableBytes'] as num?)?.toInt() ?? 0;
+      final available = (info?['availableBytes'] as num?)?.toInt();
       final total = (info?['totalBytes'] as num?)?.toInt() ?? 0;
-      if (available <= 0 || total <= 0) {
+      if (available == null || available < 0 || total <= 0) {
         return 2 * 1024 * 1024 * 1024;
       }
       // Use available device storage as the cache budget while preserving at
@@ -398,12 +799,17 @@ class CommunityVideoCache {
       } catch (_) {/* Failed downloads are never committed. */}
     }));
     await _trimming;
+    await _indexWrites;
   }
 
   Future<void> close() async {
     _closed = true;
+    for (final cancelled in _queuedAutomaticDownloads.values) {
+      cancelled.complete();
+    }
     await _server?.close(force: true);
     _client.close(force: true);
+    await Future.wait(_offlineDownloads.values.toList());
     await flush();
   }
 }

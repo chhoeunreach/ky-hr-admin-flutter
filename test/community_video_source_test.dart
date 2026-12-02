@@ -1,5 +1,6 @@
 import 'package:flutter_translate/flutter_translate.dart';
-import 'package:video_player/video_player.dart' show VideoPlayer;
+import 'package:video_player/video_player.dart'
+    show VideoPlayer, VideoProgressIndicator;
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -155,12 +156,65 @@ void main() {
       }
     }
 
+    testWidgets('inline scrubbing seeks once and suppresses brief buffering',
+        (tester) async {
+      await open(tester);
+      final events = platform.streams[0]!;
+      events.add(VideoEvent(
+        eventType: VideoEventType.bufferingUpdate,
+        buffered: [
+          DurationRange(Duration.zero, const Duration(seconds: 35)),
+          DurationRange(
+              const Duration(seconds: 50), const Duration(seconds: 60)),
+        ],
+      ));
+      await tester.pump();
+
+      final progress = tester.getRect(find.byType(VideoProgressIndicator));
+      final drag = await tester.startGesture(progress.centerLeft);
+      await drag.moveBy(Offset(progress.width * .25, 0));
+      await drag.moveBy(Offset(progress.width * .25, 0));
+      await tester.pump();
+      expect(platform.seeks, isEmpty);
+      await drag.up();
+      await tester.pump();
+      expect(platform.seeks, [const Duration(seconds: 30)]);
+
+      events.add(VideoEvent(eventType: VideoEventType.bufferingStart));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      events.add(VideoEvent(eventType: VideoEventType.bufferingEnd));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+
+      await tester.tapAt(progress.centerLeft + Offset(progress.width * .75, 0));
+      await tester.pump();
+      expect(platform.seeks.last, const Duration(seconds: 45));
+      events.add(VideoEvent(eventType: VideoEventType.bufferingStart));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      events.add(VideoEvent(eventType: VideoEventType.bufferingEnd));
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    });
+
     testWidgets('fullscreen keeps the native player and adds playback controls',
         (tester) async {
       tester.view.physicalSize = const Size(320, 568);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+          SystemChannels.platform, (_) async => null);
+      addTearDown(() =>
+          messenger.setMockMethodCallHandler(SystemChannels.platform, null));
       final manager = FeedVideoAutoplayManager.instance..setMuted(true);
       addTearDown(() => manager.setMuted(true));
       await open(tester, allowFullscreen: true);
@@ -169,7 +223,7 @@ void main() {
       expect(platform.sources, hasLength(1));
       await controller.seekTo(const Duration(seconds: 12));
 
-      await tester.tap(find.byTooltip('Full screen'));
+      await tester.tap(find.byTooltip('Play full screen'));
       await tester.pumpAndSettle();
       final fullscreen = tester.widget<VideoPlayer>(find.byType(VideoPlayer));
       expect(fullscreen.controller, same(controller));
@@ -187,9 +241,21 @@ void main() {
       await tester.tap(find.byTooltip('Pause video'));
       await tester.pump();
       expect(controller.value.isPlaying, isFalse);
+      final events = platform.streams[0]!;
+      events.add(VideoEvent(
+        eventType: VideoEventType.bufferingUpdate,
+        buffered: [DurationRange(Duration.zero, const Duration(seconds: 30))],
+      ));
+      await tester.pump();
       await tester.tap(find.byTooltip('Forward 10 seconds'));
       await tester.pump();
       expect(platform.seeks.last, const Duration(seconds: 22));
+      events.add(VideoEvent(eventType: VideoEventType.bufferingStart));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      events.add(VideoEvent(eventType: VideoEventType.bufferingEnd));
+      await tester.pump();
       await tester.tap(find.byTooltip('Back 10 seconds'));
       await tester.pump();
       expect(platform.seeks.last, const Duration(seconds: 12));
@@ -258,7 +324,7 @@ void main() {
               'media_type': 'video',
               'media_url': 'https://example.test/storage/stories/story.mp4',
               'playback_url':
-                  'https://example.test/storage/video-streams/story/master.m3u8',
+                  'https://example.test/storage/video-streams/story/master.m3u8?test=1',
               'thumbnail_url':
                   'https://example.test/storage/video-streams/story/poster.jpg',
               'duration_seconds': 30,
@@ -316,7 +382,7 @@ void main() {
               'media_type': 'video',
               'media_url': 'https://example.test/storage/stories/story.mp4',
               'playback_url':
-                  'https://example.test/storage/video-streams/story/master.m3u8',
+                  'https://example.test/storage/video-streams/story/master.m3u8?test=1',
               'duration_seconds': 30,
               'caption': '',
               'can_react': false,

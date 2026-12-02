@@ -1,4 +1,6 @@
 import 'package:cnattendance/services/app_cache_service.dart';
+import 'package:cnattendance/features/community/video_cache.dart';
+import 'package:cnattendance/features/community/community_media.dart';
 import 'package:cnattendance/theme/enterprise_theme.dart';
 import 'package:cnattendance/utils/constant.dart';
 import 'package:flutter/material.dart';
@@ -16,7 +18,8 @@ class StorageCacheTile extends StatefulWidget {
 
 class _StorageCacheTileState extends State<StorageCacheTile> {
   final AppCacheService _service = AppCacheService.instance;
-  CacheBreakdown _breakdown = const CacheBreakdown(imageBytes: 0, videoBytes: 0);
+  CacheBreakdown _breakdown =
+      const CacheBreakdown(imageBytes: 0, videoBytes: 0);
   bool _measuring = true;
   bool _working = false;
 
@@ -196,17 +199,19 @@ class _StorageCacheTileState extends State<StorageCacheTile> {
         breakdown: _breakdown,
         working: _working,
         onClear: _clear,
+        onCacheChanged: _measure,
       ),
     );
   }
 }
 
-class _StorageCacheSheet extends StatelessWidget {
+class _StorageCacheSheet extends StatefulWidget {
   const _StorageCacheSheet({
     required this.service,
     required this.breakdown,
     required this.working,
     required this.onClear,
+    required this.onCacheChanged,
   });
 
   final AppCacheService service;
@@ -214,6 +219,35 @@ class _StorageCacheSheet extends StatelessWidget {
   final bool working;
   final Future<void> Function({required bool images, required bool videos})
       onClear;
+  final VoidCallback onCacheChanged;
+
+  @override
+  State<_StorageCacheSheet> createState() => _StorageCacheSheetState();
+}
+
+class _StorageCacheSheetState extends State<_StorageCacheSheet> {
+  late CacheBreakdown _breakdown = widget.breakdown;
+  bool _working = false;
+
+  bool get _isWorking => _working || widget.working;
+
+  Future<void> _refresh() async {
+    final breakdown = await widget.service.measure();
+    if (!mounted) return;
+    setState(() => _breakdown = breakdown);
+    widget.onCacheChanged();
+  }
+
+  Future<void> _clear({required bool images, required bool videos}) async {
+    if (_isWorking) return;
+    setState(() => _working = true);
+    try {
+      await widget.onClear(images: images, videos: videos);
+      await _refresh();
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -243,7 +277,7 @@ class _StorageCacheSheet extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             TextButton(
-              onPressed: working ? null : onClear,
+              onPressed: _isWorking ? null : onClear,
               child: Text(translate('more_screen.storage_cache_clear')),
             ),
           ],
@@ -277,7 +311,7 @@ class _StorageCacheSheet extends StatelessWidget {
                   ),
                   IconButton(
                     onPressed:
-                        working ? null : () => Navigator.of(context).pop(),
+                        _isWorking ? null : () => Navigator.of(context).pop(),
                     icon: Icon(Icons.close_rounded,
                         color: enterprise.mutedText, size: 20),
                   ),
@@ -297,15 +331,19 @@ class _StorageCacheSheet extends StatelessWidget {
             row(
               icon: Icons.image_rounded,
               label: translate('more_screen.storage_cache_images'),
-              bytes: breakdown.imageBytes,
-              onClear: () => onClear(images: true, videos: false),
+              bytes: _breakdown.imageBytes,
+              onClear: () => _clear(images: true, videos: false),
             ),
             row(
               icon: Icons.movie_rounded,
               label: translate('more_screen.storage_cache_videos'),
-              bytes: breakdown.videoBytes,
-              onClear: () => onClear(images: false, videos: true),
+              bytes: _breakdown.videoBytes,
+              onClear: () => _clear(images: false, videos: true),
             ),
+            _OfflineVideoList(
+                service: widget.service,
+                working: _isWorking,
+                onCacheChanged: _refresh),
             const Divider(height: 20, indent: 16, endIndent: 16),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -322,7 +360,7 @@ class _StorageCacheSheet extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    AppCacheService.formatBytes(breakdown.totalBytes),
+                    AppCacheService.formatBytes(_breakdown.totalBytes),
                     style: TextStyle(
                       color: enterprise.text,
                       fontSize: 14,
@@ -335,14 +373,14 @@ class _StorageCacheSheet extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
               child: ElevatedButton.icon(
-                onPressed: working
+                onPressed: _isWorking
                     ? null
-                    : () => onClear(images: true, videos: true),
+                    : () => _clear(images: true, videos: true),
                 icon: const Icon(Icons.delete_sweep_rounded, size: 18),
                 label: Text(translate('more_screen.storage_cache_clear_all')),
               ),
             ),
-            if (working)
+            if (_isWorking)
               const Padding(
                 padding: EdgeInsets.all(12),
                 child: Center(
@@ -355,6 +393,154 @@ class _StorageCacheSheet extends StatelessWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _OfflineVideoList extends StatefulWidget {
+  const _OfflineVideoList({
+    required this.service,
+    required this.working,
+    required this.onCacheChanged,
+  });
+
+  final AppCacheService service;
+  final bool working;
+  final VoidCallback onCacheChanged;
+
+  @override
+  State<_OfflineVideoList> createState() => _OfflineVideoListState();
+}
+
+class _OfflineVideoListState extends State<_OfflineVideoList> {
+  List<OfflineVideoRecord> _videos = const [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  @override
+  void didUpdateWidget(covariant _OfflineVideoList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.working && !widget.working) _reload();
+  }
+
+  Future<void> _reload() async {
+    final videos = await widget.service.offlineVideos();
+    if (!mounted) return;
+    setState(() {
+      _videos = videos;
+      _loading = false;
+    });
+  }
+
+  Future<void> _delete(OfflineVideoRecord video) async {
+    final shouldDelete = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(translate('more_screen.video_cache_remove_title')),
+        content: Text(translate('more_screen.video_cache_remove_message')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(translate('server_status.cancel')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(translate('more_screen.video_cache_remove')),
+          ),
+        ],
+      ),
+    );
+    if (shouldDelete != true) return;
+    await widget.service.deleteOfflineVideo(video.id);
+    widget.onCacheChanged();
+    await _reload();
+  }
+
+  Future<void> _play(OfflineVideoRecord video) async {
+    if (!video.ready) return;
+    await Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute<void>(
+        builder: (context) => Scaffold(
+          backgroundColor: AppColors.black,
+          appBar: AppBar(
+            title:
+                Text(video.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+          body: Center(
+            child: CommunityMedia(
+              type: 'video',
+              url: video.source.toString(),
+              autoPlay: true,
+              useVideoCache: true,
+              loopVideo: false,
+              rememberPlayback: false,
+              allowFullscreen: true,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Padding(
+        padding: EdgeInsets.all(12),
+        child: Center(
+            child: SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2))),
+      );
+    }
+    if (_videos.isEmpty) return const SizedBox.shrink();
+    final enterprise = EnterpriseTheme.of(context);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 190),
+      child: ListView.builder(
+        shrinkWrap: true,
+        itemCount: _videos.length,
+        itemBuilder: (context, index) {
+          final video = _videos[index];
+          final downloadState = translate(video.ready
+              ? 'more_screen.video_ready_offline'
+              : 'more_screen.video_cache_partial');
+          return ListTile(
+            dense: true,
+            onTap: video.ready ? () => _play(video) : null,
+            leading: Icon(
+              video.ready
+                  ? Icons.offline_pin_rounded
+                  : Icons.downloading_rounded,
+              color: video.ready ? enterprise.primary : enterprise.mutedText,
+              size: 21,
+            ),
+            title: Text(video.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: enterprise.text, fontSize: 12.5)),
+            subtitle: Text(
+              '$downloadState · ${AppCacheService.formatBytes(video.bytes)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: enterprise.mutedText, fontSize: 10.5),
+            ),
+            trailing: IconButton(
+              tooltip: translate('more_screen.video_cache_remove'),
+              visualDensity: VisualDensity.compact,
+              onPressed: widget.working ? null : () => _delete(video),
+              icon: Icon(Icons.delete_outline_rounded,
+                  color: enterprise.mutedText, size: 19),
+            ),
+          );
+        },
       ),
     );
   }
