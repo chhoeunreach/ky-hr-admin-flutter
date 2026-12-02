@@ -1686,8 +1686,12 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
                       if (controlsVisible && _canDownloadOffline)
                         Positioned(
                           top: MediaQuery.paddingOf(context).top + 8,
+                          left: 68,
                           right: 12,
-                          child: _offlineButton(),
+                          child: Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: _offlineButton(),
+                          ),
                         ),
                     ],
                   ),
@@ -1762,7 +1766,10 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
                           _playerLayer(),
                         if (!_ready) _statusOverlay(),
                         if (_ready) _pausedOverlay(),
-                        if (_ready || widget.allowFullscreen) _topControls(),
+                        if (_ready ||
+                            widget.allowFullscreen ||
+                            _canDownloadOffline)
+                          _topControls(),
                         if (_ready && _controller != null) _progressLayer(),
                         if (widget.allowFullscreen) _fullscreenButton(),
                       ])))));
@@ -1900,8 +1907,15 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
         child: Row(children: [
           if (_ready && !widget.compact && duration != null)
             _MediaBadge(icon: Icons.play_circle_fill_rounded, label: duration),
-          const Spacer(),
-          if (_canDownloadOffline) _offlineButton(),
+          if (_canDownloadOffline)
+            Expanded(
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: _offlineButton(),
+              ),
+            )
+          else
+            const Spacer(),
           if (widget.showMuteControl && _ready)
             Material(
                 color: AppColors.black.withValues(alpha: .5),
@@ -1925,51 +1939,60 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
       valueListenable: cache.offlineProgress,
       builder: (context, statuses, _) {
         final status = statuses[id] ?? const OfflineVideoProgress();
-        final tooltip = status.ready
-            ? communityText('Saved for offline')
+        final label = status.ready
+            ? communityText('Ready offline')
             : status.downloading
-                ? communityText('Saving video offline')
-                : communityText('Download for offline');
-        return Row(mainAxisSize: MainAxisSize.min, children: [
-          if (status.downloading)
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: Text('${(status.fraction * 100).round()}%',
-                  style: const TextStyle(
-                      color: AppColors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700)),
+                ? communityText('Downloading')
+                : status.failed
+                    ? communityText('Retry download')
+                    : communityText('Download offline');
+        final text = status.downloading && status.totalSegments > 0
+            ? '$label ${(status.fraction * 100).round()}%'
+            : label;
+        final background = AppColors.black.withValues(alpha: .65);
+        return Tooltip(
+          message: text,
+          excludeFromSemantics: true,
+          child: TextButton.icon(
+            onPressed: status.ready || status.downloading
+                ? null
+                : () => unawaited(cache.downloadForOffline(widget.playbackUri,
+                    title: widget.offlineTitle)),
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.white,
+              disabledForegroundColor: AppColors.white,
+              backgroundColor: background,
+              disabledBackgroundColor: background,
+              minimumSize: const Size(44, 40),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              textStyle:
+                  const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
             ),
-          Material(
-            color: AppColors.black.withValues(alpha: .5),
-            shape: const CircleBorder(),
-            child: IconButton(
-              tooltip: tooltip,
-              onPressed: status.ready || status.downloading
-                  ? null
-                  : () => unawaited(cache.downloadForOffline(widget.playbackUri,
-                      title: widget.offlineTitle)),
-              icon: status.downloading
-                  ? SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                          value: status.totalSegments == 0
-                              ? null
-                              : status.fraction,
-                          strokeWidth: 2,
-                          color: AppColors.white))
-                  : Icon(
-                      status.ready
-                          ? Icons.download_done_rounded
-                          : status.failed
-                              ? Icons.download_rounded
-                              : Icons.download_for_offline_rounded,
+            icon: status.downloading
+                ? SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      value: status.totalSegments == 0 ? null : status.fraction,
+                      strokeWidth: 2,
                       color: AppColors.white,
-                      size: 18),
+                    ),
+                  )
+                : Icon(
+                    status.ready
+                        ? Icons.download_done_rounded
+                        : status.failed
+                            ? Icons.refresh_rounded
+                            : Icons.download_rounded,
+                    size: 16,
+                  ),
+            label: Text(
+              text,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
-        ]);
+        );
       },
     );
   }

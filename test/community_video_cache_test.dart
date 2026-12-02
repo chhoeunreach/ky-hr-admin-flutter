@@ -16,6 +16,7 @@ void main() {
   late bool gzipManifest;
   Completer<void>? releaseChunk;
   Completer<void>? firstChunkSent;
+  String? blockedVideo;
 
   setUp(() async {
     directory = await Directory.systemTemp.createTemp('hrky-video-cache-test');
@@ -24,6 +25,7 @@ void main() {
     gzipManifest = false;
     releaseChunk = null;
     firstChunkSent = null;
+    blockedVideo = null;
     upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     source = Uri.parse(
         'http://127.0.0.1:${upstream.port}/storage/video-streams/v2/abc/master.m3u8');
@@ -50,7 +52,9 @@ void main() {
         } else {
           request.response.contentLength = 4096;
           final value = name.contains('00001') ? 2 : 1;
-          if (releaseChunk != null) {
+          if (releaseChunk != null &&
+              (blockedVideo == null ||
+                  request.uri.pathSegments.contains(blockedVideo))) {
             request.response.bufferOutput = false;
             request.response.add(List.filled(2048, value));
             await request.response.flush();
@@ -191,6 +195,31 @@ void main() {
     await cache.downloadForOffline(source, automatic: true);
     expect((await cache.offlineVideos()).single.ready, isTrue);
     expect(requests['master.m3u8'], 1);
+  });
+
+  test('manual download starts a queued video without downloading it twice',
+      () async {
+    blockedVideo = 'abc';
+    releaseChunk = Completer<void>();
+    firstChunkSent = Completer<void>();
+    final first = cache.downloadForOffline(source, automatic: true);
+    await firstChunkSent!.future.timeout(const Duration(seconds: 5));
+
+    final nextSource =
+        source.replace(path: '/storage/video-streams/v2/next/master.m3u8');
+    final queued = cache.downloadForOffline(nextSource, automatic: true);
+    await cache
+        .downloadForOffline(nextSource)
+        .timeout(const Duration(seconds: 5));
+    await queued;
+    expect(
+        cache.offlineProgress.value[cache.videoId(nextSource)]?.ready, isTrue);
+    expect(cache.offlineProgress.value[cache.videoId(source)]?.downloading,
+        isTrue);
+    expect(requests['master.m3u8'], 2);
+
+    releaseChunk!.complete();
+    await first;
   });
 
   test('default cache keeps downloaded segments beyond its former expiry',

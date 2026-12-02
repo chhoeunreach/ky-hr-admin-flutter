@@ -68,7 +68,7 @@ class CommunityVideoCache {
   final _roots = <String, Uri>{};
   final _pending = <String, Future<File>>{};
   final _offlineDownloads = <String, Future<void>>{};
-  final _queuedAutomaticDownloads = <String, Completer<void>>{};
+  final _queuedAutomaticDownloads = <String, Completer<bool>>{};
   final _videoFiles = <String, Set<String>>{};
   final _videoSources = <String, String>{};
   final _videoTitles = <String, String>{};
@@ -225,7 +225,7 @@ class CommunityVideoCache {
     await _resolveDirectory();
     await _loadIndex();
     _cancelledOfflineDownloads.add(id);
-    _queuedAutomaticDownloads.remove(id)?.complete();
+    _queuedAutomaticDownloads.remove(id)?.complete(false);
     final active = _offlineDownloads[id];
     if (active != null) await active;
     final names = _videoFiles.remove(id) ?? <String>{};
@@ -328,32 +328,38 @@ class CommunityVideoCache {
     }
     final pending = _offlineDownloads[key];
     if (pending != null) {
+      if (!automatic) _queuedAutomaticDownloads.remove(key)?.complete(true);
       await pending;
       return;
     }
     final complete = Completer<void>();
     _offlineDownloads[key] = complete.future;
     try {
+      var manuallyRequested = !automatic;
       if (automatic) {
         final previous = _automaticDownloadTail;
-        final cancelled = Completer<void>();
-        _queuedAutomaticDownloads[key] = cancelled;
+        final startEarly = Completer<bool>();
+        _queuedAutomaticDownloads[key] = startEarly;
         _automaticDownloadTail = previous.then((_) => complete.future);
-        await Future.any([previous, cancelled.future]);
+        manuallyRequested =
+            await Future.any([previous.then((_) => false), startEarly.future]);
         _queuedAutomaticDownloads.remove(key);
       }
       if (_closed || _clearing || _cancelledOfflineDownloads.contains(key)) {
         return;
       }
       final local = await playbackUri(source);
-      if (local == source ||
-          _closed ||
+      if (_closed ||
           _clearing ||
           _cancelledOfflineDownloads.contains(key) ||
           _videoReady.contains(key)) {
         return;
       }
-      if (automatic) {
+      if (local == source) {
+        if (!manuallyRequested) return;
+        throw StateError('Offline video cache is unavailable.');
+      }
+      if (!manuallyRequested) {
         final cachedBytes = await sizeBytes();
         if (cachedBytes >= await _storageAwareLimit(cachedBytes)) return;
       }
@@ -375,6 +381,7 @@ class CommunityVideoCache {
         return;
       }
       final current = offlineProgress.value[key];
+      await _saveIndex();
       _setProgress(
           key,
           OfflineVideoProgress(
@@ -382,7 +389,6 @@ class CommunityVideoCache {
             totalSegments: current?.totalSegments ?? 0,
             failed: true,
           ));
-      await _saveIndex();
     } finally {
       _offlineDownloads.remove(key);
       complete.complete();
@@ -805,7 +811,7 @@ class CommunityVideoCache {
   Future<void> close() async {
     _closed = true;
     for (final cancelled in _queuedAutomaticDownloads.values) {
-      cancelled.complete();
+      cancelled.complete(false);
     }
     await _server?.close(force: true);
     _client.close(force: true);

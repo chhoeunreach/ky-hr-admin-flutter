@@ -1141,9 +1141,10 @@
     "close": "Close"
   },
   "community": {
-    "download_for_offline": "Download for offline",
-    "saved_for_offline": "Saved for offline",
-    "saving_video_offline": "Saving video offline",
+    "download_offline": "Download offline",
+    "ready_offline": "Ready offline",
+    "downloading": "Downloading",
+    "retry_download": "Retry download",
     "video": "Video",
     "stories": "Stories",
     "refresh_stories": "Refresh stories",

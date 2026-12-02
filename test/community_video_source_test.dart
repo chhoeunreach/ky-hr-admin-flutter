@@ -9,6 +9,7 @@ import 'package:visibility_detector/visibility_detector.dart';
 import 'package:cnattendance/features/community/community_api.dart';
 import 'package:cnattendance/features/community/community_media.dart';
 import 'package:cnattendance/features/community/social_feed_screen.dart';
+import 'package:cnattendance/features/community/video_cache.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class SilentCommunityApi extends CommunityApi {
@@ -139,22 +140,84 @@ void main() {
       VisibilityDetectorController.instance.updateInterval = visibilityInterval;
     });
     Future<void> open(WidgetTester tester,
-        {bool allowFullscreen = false}) async {
+        {bool allowFullscreen = false,
+        bool useVideoCache = false,
+        double width = 300,
+        String playbackUrl =
+            'https://example.test/storage/video-streams/abc/master.m3u8'}) async {
       await tester.pumpWidget(MaterialApp(
           home: Scaffold(
               body: SizedBox(
-                  width: 300,
+                  width: width,
                   child: CommunityMedia(
                       type: 'video',
                       allowFullscreen: allowFullscreen,
-                      useVideoCache: false,
+                      useVideoCache: useVideoCache,
                       url: 'https://example.test/storage/community/clip.mp4',
-                      playbackUrl:
-                          'https://example.test/storage/video-streams/abc/master.m3u8')))));
+                      playbackUrl: playbackUrl)))));
       for (var i = 0; i < 5; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
     }
+
+    testWidgets('video controls show the offline download status and actions',
+        (tester) async {
+      final cache = CommunityVideoCache.instance;
+      final previousStatuses = cache.offlineProgress.value;
+      addTearDown(() => cache.offlineProgress.value = previousStatuses);
+      const offlineUrl =
+          'https://example.test/storage/video-streams/offline-controls/master.m3u8';
+      final id = cache.videoId(Uri.parse(offlineUrl));
+      cache.offlineProgress.value = {...previousStatuses}..remove(id);
+      await open(tester,
+          allowFullscreen: true,
+          useVideoCache: true,
+          width: 150,
+          playbackUrl: offlineUrl);
+      await tester.pump(const Duration(seconds: 2));
+
+      TextButton button(String label) =>
+          tester.widget<TextButton>(find.ancestor(
+            of: find.text(label),
+            matching: find.byWidgetPredicate((widget) => widget is TextButton),
+          ));
+
+      expect(button('Download offline').onPressed, isNotNull);
+      cache.offlineProgress.value = {
+        ...previousStatuses,
+        id: const OfflineVideoProgress(
+            downloading: true, completedSegments: 2, totalSegments: 5),
+      };
+      await tester.pump();
+      expect(button('Downloading 40%').onPressed, isNull);
+
+      cache.offlineProgress.value = {
+        ...previousStatuses,
+        id: const OfflineVideoProgress(failed: true),
+      };
+      await tester.pump();
+      expect(button('Retry download').onPressed, isNotNull);
+
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+          SystemChannels.platform, (_) async => null);
+      addTearDown(() =>
+          messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await tester.tap(find.byTooltip('Play full screen'));
+      await tester.pumpAndSettle();
+      cache.offlineProgress.value = {
+        ...previousStatuses,
+        id: const OfflineVideoProgress(ready: true),
+      };
+      await tester.pump();
+      expect(button('Ready offline').onPressed, isNull);
+
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(button('Ready offline').onPressed, isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    });
 
     testWidgets('inline scrubbing seeks once and suppresses brief buffering',
         (tester) async {

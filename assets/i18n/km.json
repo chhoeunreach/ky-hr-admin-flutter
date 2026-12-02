@@ -1141,9 +1141,10 @@
     "close": "បិទ"
   },
   "community": {
-    "download_for_offline": "ទាញយកសម្រាប់មើលក្រៅបណ្ដាញ",
-    "saved_for_offline": "បានរក្សាទុកសម្រាប់មើលក្រៅបណ្ដាញ",
-    "saving_video_offline": "កំពុងរក្សាទុកវីដេអូសម្រាប់មើលក្រៅបណ្ដាញ",
+    "download_offline": "ទាញទុកមើលក្រៅបណ្ដាញ",
+    "ready_offline": "មើលក្រៅបណ្ដាញបាន",
+    "downloading": "កំពុងទាញយក",
+    "retry_download": "ទាញយកម្ដងទៀត",
     "video": "វីដេអូ",
     "stories": "រឿងរ៉ាវ",
     "refresh_stories": "ផ្ទុករឿងរ៉ាវឡើងវិញ",
