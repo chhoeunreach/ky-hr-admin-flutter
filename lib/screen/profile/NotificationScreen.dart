@@ -1,5 +1,6 @@
 import 'package:cnattendance/provider/notificationcontroller.dart';
 import 'package:cnattendance/widget/notification/notificationlist.dart';
+import 'package:cnattendance/widget/notification/notification_back_button.dart';
 import 'package:cnattendance/widget/radialDecoration.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_translate/flutter_translate.dart';
@@ -40,6 +41,9 @@ class _NotificationScreenState extends State<NotificationScreen> {
             surfaceTintColor: Colors.transparent,
             foregroundColor: colors.onSurface,
             backgroundColor: colors.surface,
+            automaticallyImplyLeading: false,
+            leadingWidth: 56,
+            leading: const NotificationBackButton(),
             title: Text(translate('notification_screen.notifications'),
                 style: TextStyle(
                     color: colors.onSurface, fontWeight: FontWeight.w700)),

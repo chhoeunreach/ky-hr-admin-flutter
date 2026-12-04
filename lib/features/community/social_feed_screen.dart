@@ -20,6 +20,7 @@ import 'package:video_player/video_player.dart';
 import 'package:video_thumbnail/video_thumbnail.dart';
 import 'package:cnattendance/provider/dashboardprovider.dart';
 import 'package:cnattendance/widget/dashboard_drawer_scope.dart';
+import 'package:cnattendance/widget/notification/notification_back_button.dart';
 import 'community_api.dart';
 import 'community_media_picker.dart';
 import 'community_media.dart';
@@ -3311,6 +3312,8 @@ class _SocialNotificationsScreenState extends State<SocialNotificationsScreen> {
           _unreadCount > 0
               ? '${communityText('Notifications')} ($_unreadCount)'
               : communityText('Notifications'),
+          automaticallyImplyLeading: false,
+          leading: const NotificationBackButton(),
           actions: [
             if (_unreadCount > 0)
               TextButton(

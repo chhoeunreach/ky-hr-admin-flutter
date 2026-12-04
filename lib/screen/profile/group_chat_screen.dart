@@ -288,8 +288,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
 
   void _handleMessageTap(GroupChatMessage message) {
     if (message.isImage && message.mediaUrl != null) {
-      _showImagePreview(
-          message.mediaUrl!, message.mediaWidth, message.mediaHeight);
+      _showImagePreview(message.mediaUrl!);
     }
   }
 
@@ -379,34 +378,46 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     );
   }
 
-  void _showImagePreview(String url, int? width, int? height) {
+  void _showImagePreview(String url) {
+    final screenSize = MediaQuery.sizeOf(context);
+    final previewWidth = screenSize.width * .9;
+    final previewHeight = screenSize.height * .8;
+
     Get.dialog(
       Dialog(
         backgroundColor: AppColors.black,
         insetPadding: const EdgeInsets.all(12),
-        child: Stack(
-          children: [
-            InteractiveViewer(
-              child: Center(
-                child: AppCachedImage(
-                  url,
-                  fit: BoxFit.contain,
-                  width: double.infinity,
-                  height: double.infinity,
-                  errorWidget: const Icon(Icons.broken_image,
-                      color: AppColors.white54, size: 64),
+        child: SizedBox(
+          width: previewWidth,
+          height: previewHeight,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              InteractiveViewer(
+                minScale: .5,
+                maxScale: 4,
+                child: Center(
+                  child: AppCachedImage(
+                    url,
+                    fit: BoxFit.contain,
+                    width: previewWidth,
+                    height: previewHeight,
+                    errorWidget: const Icon(Icons.broken_image,
+                        color: AppColors.white54, size: 64),
+                  ),
                 ),
               ),
-            ),
-            Positioned(
-              top: 8,
-              right: 8,
-              child: IconButton(
-                icon: const Icon(Icons.close, color: AppColors.white, size: 28),
-                onPressed: () => Get.back(),
+              Positioned(
+                top: 8,
+                right: 8,
+                child: IconButton(
+                  icon:
+                      const Icon(Icons.close, color: AppColors.white, size: 28),
+                  onPressed: () => Get.back(),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
