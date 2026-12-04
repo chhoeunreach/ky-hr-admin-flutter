@@ -39,6 +39,8 @@ class ChatController extends GetxController {
   Timer? _recordingTimer;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _chatSubscription;
   VoiceRecordingResult? _pendingVoiceRecording;
+  final Set<String> _seenWritesInFlight = {};
+  final Set<String> _locallyMarkedSeen = {};
 
   var chatList = <Chat>[].obs;
   var isUploading = false.obs;
@@ -465,7 +467,6 @@ class ChatController extends GetxController {
 
         chatDb.sort((a, b) => a.dateTime.compareTo(b.dateTime));
         chatList.value = chatDb;
-        unawaited(_markIncomingMessagesSeen(event.docs));
 
         Future.delayed(Duration(milliseconds: 500)).then((_) {
           if (!scrollController.hasClients) {
@@ -484,36 +485,30 @@ class ChatController extends GetxController {
     );
   }
 
-  Future<void> _markIncomingMessagesSeen(
-    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
-  ) async {
+  Future<void> markMessageSeen(Chat message) async {
     final username = currentUsername.trim();
-    if (username.isEmpty || docs.isEmpty) return;
+    final normalizedUsername = username.toLowerCase();
+    if (username.isEmpty ||
+        message.documentId.isEmpty ||
+        message.sender.trim().toLowerCase() == normalizedUsername ||
+        message.seenBy.contains(normalizedUsername) ||
+        _locallyMarkedSeen.contains(message.documentId) ||
+        !_seenWritesInFlight.add(message.documentId)) {
+      return;
+    }
 
-    final pending = docs.where((doc) {
-      final data = doc.data();
-      if ((data['sender']?.toString().trim().toLowerCase() ?? '') ==
-          username.toLowerCase()) return false;
-      final seenBy = data['seen_by'];
-      return seenBy is! List ||
-          !seenBy
-              .map((value) => value.toString().trim().toLowerCase())
-              .contains(username.toLowerCase());
-    }).toList(growable: false);
-
-    for (var start = 0; start < pending.length; start += 450) {
-      final batch = FirebaseFirestore.instance.batch();
-      for (final doc in pending.skip(start).take(450)) {
-        batch.update(doc.reference, {
-          'seen_by': FieldValue.arrayUnion([username]),
-        });
-      }
-      try {
-        await batch.commit();
-      } catch (error) {
-        if (kDebugMode) debugPrint('Unable to mark chat messages seen: $error');
-        return;
-      }
+    try {
+      await FirebaseFirestore.instance
+          .collection('messages')
+          .doc(message.documentId)
+          .update({
+        'seen_by': FieldValue.arrayUnion([username])
+      });
+      _locallyMarkedSeen.add(message.documentId);
+    } catch (error) {
+      if (kDebugMode) debugPrint('Unable to mark chat message seen: $error');
+    } finally {
+      _seenWritesInFlight.remove(message.documentId);
     }
   }
 
@@ -772,6 +767,8 @@ class ChatController extends GetxController {
 
   @override
   void onClose() {
+    _seenWritesInFlight.clear();
+    _locallyMarkedSeen.clear();
     ChatBadgeController.ensureRegistered().clearActiveConversation(convoId);
     _chatSubscription?.cancel();
     _recordingTimer?.cancel();

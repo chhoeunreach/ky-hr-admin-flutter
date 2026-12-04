@@ -15,6 +15,7 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
 import 'package:cnattendance/widgets/app_cached_image.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 
 class ChatScreen extends StatelessWidget {
   const ChatScreen({super.key});
@@ -451,63 +452,74 @@ class ChatScreen extends StatelessWidget {
       showDate = !currentDate.isAtSameMomentAs(previousDate);
     }
 
-    return Column(
-      children: [
-        if (showDate) _buildDateSeparator(message.dateTime, colors),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisAlignment:
-                isIncoming ? MainAxisAlignment.start : MainAxisAlignment.end,
-            children: [
-              if (isIncoming) ...[
-                _buildAvatar(model.hostImage, size: 28, colors: colors),
-                const SizedBox(width: 6),
-              ],
-              Flexible(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: isIncoming
-                      ? CrossAxisAlignment.start
-                      : CrossAxisAlignment.end,
-                  children: [
-                    GestureDetector(
-                      onLongPress: () => _showMessageActions(model, message),
-                      child: _buildMessageBubble(
-                        context: context,
-                        message: message,
-                        isIncoming: isIncoming,
-                        colors: colors,
-                      ),
-                    ),
-                    if (!isIncoming && !message.isDeleted)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 3, right: 5),
-                        child: Text(
-                          message.seenBy.contains(
-                                  model.hostUsername.trim().toLowerCase())
-                              ? 'Seen'
-                              : 'Sent',
-                          style: TextStyle(
-                            color: message.seenBy.contains(
-                                    model.hostUsername.trim().toLowerCase())
-                                ? colors.accent
-                                : colors.muted,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                          ),
+    return VisibilityDetector(
+      key: Key(
+          'personal-chat-${message.documentId.isEmpty ? index : message.documentId}'),
+      onVisibilityChanged: (visibility) {
+        if (isIncoming &&
+            visibility.visibleFraction >= .25 &&
+            ModalRoute.of(context)?.isCurrent == true) {
+          model.markMessageSeen(message);
+        }
+      },
+      child: Column(
+        children: [
+          if (showDate) _buildDateSeparator(message.dateTime, colors),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisAlignment:
+                  isIncoming ? MainAxisAlignment.start : MainAxisAlignment.end,
+              children: [
+                if (isIncoming) ...[
+                  _buildAvatar(model.hostImage, size: 28, colors: colors),
+                  const SizedBox(width: 6),
+                ],
+                Flexible(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: isIncoming
+                        ? CrossAxisAlignment.start
+                        : CrossAxisAlignment.end,
+                    children: [
+                      GestureDetector(
+                        onLongPress: () => _showMessageActions(model, message),
+                        child: _buildMessageBubble(
+                          context: context,
+                          message: message,
+                          isIncoming: isIncoming,
+                          colors: colors,
                         ),
                       ),
-                  ],
+                      if (!isIncoming && !message.isDeleted)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 3, right: 5),
+                          child: Text(
+                            message.seenBy.contains(
+                                    model.hostUsername.trim().toLowerCase())
+                                ? 'Seen'
+                                : 'Sent',
+                            style: TextStyle(
+                              color: message.seenBy.contains(
+                                      model.hostUsername.trim().toLowerCase())
+                                  ? colors.accent
+                                  : colors.muted,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              if (isIncoming) const SizedBox(width: 34),
-              if (!isIncoming) const SizedBox(width: 42),
-            ],
+                if (isIncoming) const SizedBox(width: 34),
+                if (!isIncoming) const SizedBox(width: 42),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 

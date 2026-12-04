@@ -21,6 +21,8 @@ class GroupChatController extends GetxController {
   Timer? _messagesRefreshTimer;
   VoiceRecordingResult? _pendingVoiceRecording;
   bool _refreshingMessages = false;
+  final Set<int> _readWritesInFlight = {};
+  final Set<int> _locallyMarkedRead = {};
 
   final chatController = TextEditingController();
   final scrollController = ScrollController();
@@ -89,7 +91,6 @@ class GroupChatController extends GetxController {
       await loadBackground(groupId);
       final messages = await _repository.getMessages(groupId);
       chatMessages.value = messages;
-      await _markIncomingMessagesRead(groupId, messages);
       _messagesRefreshTimer?.cancel();
       _messagesRefreshTimer = Timer.periodic(
         const Duration(seconds: 10),
@@ -112,7 +113,6 @@ class GroupChatController extends GetxController {
       final messages = await _repository.getMessages(groupId);
       if (currentGroupId.value != groupId) return;
       chatMessages.value = messages;
-      await _markIncomingMessagesRead(groupId, messages);
     } catch (_) {
       // The next scheduled refresh will retry without interrupting the chat.
     } finally {
@@ -120,22 +120,23 @@ class GroupChatController extends GetxController {
     }
   }
 
-  Future<void> _markIncomingMessagesRead(
-    int groupId,
-    List<GroupChatMessage> messages,
-  ) async {
-    final unreadIds = messages
-        .where((message) =>
-            message.senderId != currentUserId.value &&
-            !message.readBy.contains(currentUserId.value))
-        .map((message) => message.id)
-        .where((id) => id > 0)
-        .toList(growable: false);
-    if (unreadIds.isEmpty) return;
+  Future<void> markMessageSeen(GroupChatMessage message) async {
+    final messageId = message.id;
+    if (messageId <= 0 ||
+        message.senderId == currentUserId.value ||
+        message.readBy.contains(currentUserId.value) ||
+        _locallyMarkedRead.contains(messageId) ||
+        !_readWritesInFlight.add(messageId)) {
+      return;
+    }
+
     try {
-      await _repository.markMessagesRead(groupId, unreadIds);
-    } catch (_) {
-      // Preserve chat usability and retry on the next refresh.
+      await _repository.markMessagesRead(message.groupChatId, [messageId]);
+      _locallyMarkedRead.add(messageId);
+    } catch (error) {
+      debugPrint('Unable to mark group chat message seen: $error');
+    } finally {
+      _readWritesInFlight.remove(messageId);
     }
   }
 
@@ -596,6 +597,8 @@ class GroupChatController extends GetxController {
   void onClose() {
     _stopRecordingTimer();
     _messagesRefreshTimer?.cancel();
+    _readWritesInFlight.clear();
+    _locallyMarkedRead.clear();
     if (isRecording.value) {
       _voiceRecorderService.cancel();
     }

@@ -20,6 +20,7 @@ import 'package:cnattendance/core/theme/app_colors.dart';
 import 'package:cnattendance/widgets/app_cached_image.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 
 class GroupChatScreen extends StatefulWidget {
   final int groupId;
@@ -229,21 +230,34 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                                     _isDifferentDay(
                                         message.createdAt, next.createdAt);
 
-                                return Column(
-                                  children: [
-                                    if (showDate && message.createdAt != null)
-                                      _DateSeparator(date: message.createdAt!),
-                                    _MessageBubble(
-                                      message: message,
-                                      isMe: isMe,
-                                      showSender: showSender,
-                                      isGroupStart: isGroupStart,
-                                      isGroupEnd: isGroupEnd,
-                                      onTap: () => _handleMessageTap(message),
-                                      onLongPress: () =>
-                                          _handleMessageLongPress(message),
-                                    ),
-                                  ],
+                                return VisibilityDetector(
+                                  key: Key(
+                                      'group-chat-${widget.groupId}-${message.id}'),
+                                  onVisibilityChanged: (visibility) {
+                                    if (!isMe &&
+                                        visibility.visibleFraction >= .25 &&
+                                        ModalRoute.of(context)?.isCurrent ==
+                                            true) {
+                                      _controller.markMessageSeen(message);
+                                    }
+                                  },
+                                  child: Column(
+                                    children: [
+                                      if (showDate && message.createdAt != null)
+                                        _DateSeparator(
+                                            date: message.createdAt!),
+                                      _MessageBubble(
+                                        message: message,
+                                        isMe: isMe,
+                                        showSender: showSender,
+                                        isGroupStart: isGroupStart,
+                                        isGroupEnd: isGroupEnd,
+                                        onTap: () => _handleMessageTap(message),
+                                        onLongPress: () =>
+                                            _handleMessageLongPress(message),
+                                      ),
+                                    ],
+                                  ),
                                 );
                               },
                             ),
