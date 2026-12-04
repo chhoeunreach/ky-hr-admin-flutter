@@ -1,6 +1,6 @@
 import 'package:cnattendance/provider/chatcontroller.dart';
+import 'package:cnattendance/widget/chat/chat_emoji_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_translate/flutter_translate.dart';
 import 'package:get/get.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
 
@@ -14,15 +14,17 @@ class ChatComposerWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Obx(
       () => Container(
-        color: AppColors.customFF06142F,
+        color: colors.surface,
         padding: const EdgeInsets.fromLTRB(10, 8, 10, 12),
         child: SafeArea(
           top: false,
           child: model.isRecording.value || model.hasPendingVoiceRecording.value
-              ? _RecordingControls(model: model)
-              : _MessageControls(model: model),
+              ? _RecordingControls(model: model, dark: dark)
+              : _MessageControls(model: model, dark: dark),
         ),
       ),
     );
@@ -31,34 +33,48 @@ class ChatComposerWidget extends StatelessWidget {
 
 class _MessageControls extends StatelessWidget {
   final ChatController model;
+  final bool dark;
 
-  const _MessageControls({required this.model});
+  const _MessageControls({required this.model, required this.dark});
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Obx(
       () => Row(
         children: [
           _ComposerIconButton(
             icon: Icons.attach_file_rounded,
             onPressed: model.isUploading.value ? null : model.pickAndSendFile,
+            color: colors.primary,
+            backgroundColor:
+                dark ? const Color(0xFF24344A) : const Color(0xFFEAF0F7),
           ),
           const SizedBox(width: 6),
           _ComposerIconButton(
             icon: Icons.photo_camera_rounded,
             onPressed: model.isUploading.value ? null : model.pickAndSendPhoto,
+            color: colors.primary,
+            backgroundColor:
+                dark ? const Color(0xFF24344A) : const Color(0xFFEAF0F7),
           ),
           const SizedBox(width: 6),
           _ComposerIconButton(
             icon: Icons.mic_rounded,
             onPressed:
                 model.isUploading.value ? null : model.startVoiceRecording,
+            color: colors.primary,
+            backgroundColor:
+                dark ? const Color(0xFF24344A) : const Color(0xFFEAF0F7),
           ),
           const SizedBox(width: 6),
           _ComposerIconButton(
             icon: Icons.location_on_rounded,
             onPressed:
                 model.isUploading.value ? null : model.sendCurrentLocation,
+            color: colors.primary,
+            backgroundColor:
+                dark ? const Color(0xFF24344A) : const Color(0xFFEAF0F7),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -67,17 +83,41 @@ class _MessageControls extends StatelessWidget {
               maxLines: 4,
               minLines: 1,
               keyboardType: TextInputType.multiline,
-              style: const TextStyle(color: AppColors.white, fontSize: 16),
+              style: TextStyle(color: colors.onSurface, fontSize: 16),
               controller: model.chatController,
               cursorColor: AppColors.customFF0084FF,
               decoration: InputDecoration(
-                hintText: translate('chat_screen.send_message'),
-                hintStyle: const TextStyle(
-                  color: AppColors.white54,
+                hintText: 'Message...',
+                hintStyle: TextStyle(
+                  color: colors.onSurface.withValues(alpha: .55),
                   fontSize: 16,
                 ),
+                suffixIcon: IconButton(
+                  tooltip: 'Add emoji',
+                  onPressed: () => showChatEmojiPicker(
+                    context,
+                    model.chatController,
+                  ),
+                  icon: Icon(
+                    Icons.sentiment_satisfied_alt_rounded,
+                    color: colors.onSurface.withValues(alpha: .65),
+                    size: 25,
+                  ),
+                ),
+                suffixIconConstraints: const BoxConstraints(
+                  minWidth: 48,
+                  minHeight: 44,
+                ),
                 border: OutlineInputBorder(
-                  borderSide: BorderSide.none,
+                  borderSide: BorderSide(color: colors.outlineVariant),
+                  borderRadius: BorderRadius.circular(24),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderSide: BorderSide(color: colors.outlineVariant),
+                  borderRadius: BorderRadius.circular(24),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderSide: BorderSide(color: colors.primary, width: 1.2),
                   borderRadius: BorderRadius.circular(24),
                 ),
                 contentPadding: const EdgeInsets.symmetric(
@@ -85,7 +125,8 @@ class _MessageControls extends StatelessWidget {
                   vertical: 10,
                 ),
                 filled: true,
-                fillColor: AppColors.customFF14264C,
+                fillColor:
+                    dark ? const Color(0xFF1C2A3E) : const Color(0xFFF2F5F9),
               ),
             ),
           ),
@@ -108,18 +149,20 @@ class _MessageControls extends StatelessWidget {
 
 class _RecordingControls extends StatelessWidget {
   final ChatController model;
+  final bool dark;
 
-  const _RecordingControls({required this.model});
+  const _RecordingControls({required this.model, required this.dark});
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Obx(
       () => Row(
         children: [
           _ComposerIconButton(
             icon: Icons.close_rounded,
             color: AppColors.dangerToken,
-            backgroundColor: AppColors.customFF2D1830,
+            backgroundColor: dark ? const Color(0xFF402A32) : const Color(0xFFFCEBEC),
             onPressed:
                 model.isUploading.value ? null : model.cancelVoiceRecording,
           ),
@@ -129,9 +172,9 @@ class _RecordingControls extends StatelessWidget {
               height: 46,
               padding: const EdgeInsets.symmetric(horizontal: 14),
               decoration: BoxDecoration(
-                color: AppColors.customFF14264C,
+              color: dark ? const Color(0xFF1C2A3E) : const Color(0xFFF2F5F9),
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: AppColors.customFF24406F),
+              border: Border.all(color: colors.outlineVariant),
               ),
               child: Row(
                 children: [
@@ -143,8 +186,8 @@ class _RecordingControls extends StatelessWidget {
                   const SizedBox(width: 8),
                   Text(
                     _formatDuration(model.recordingSeconds.value),
-                    style: const TextStyle(
-                      color: AppColors.white,
+                    style: TextStyle(
+                      color: colors.onSurface,
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
                     ),
@@ -200,6 +243,7 @@ class _ComposerIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return InkWell(
       borderRadius: BorderRadius.circular(18),
       onTap: onPressed,
@@ -207,12 +251,12 @@ class _ComposerIconButton extends StatelessWidget {
         width: 36,
         height: 36,
         decoration: BoxDecoration(
-          color: onPressed == null ? AppColors.customFF0C1C3A : backgroundColor,
+          color: backgroundColor,
           shape: BoxShape.circle,
         ),
         child: Icon(
           icon,
-          color: onPressed == null ? AppColors.white30 : color,
+          color: onPressed == null ? colors.onSurface.withValues(alpha: .35) : color,
           size: 22,
         ),
       ),
@@ -231,6 +275,7 @@ class _SendButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return InkWell(
       borderRadius: BorderRadius.circular(21),
       onTap: onPressed,
@@ -239,12 +284,12 @@ class _SendButton extends StatelessWidget {
         height: 42,
         decoration: BoxDecoration(
           color: onPressed == null && !isLoading
-              ? AppColors.customFF234067
-              : AppColors.customFF1684F8,
+              ? colors.primary.withValues(alpha: .55)
+              : colors.primary,
           shape: BoxShape.circle,
-          boxShadow: const [
+          boxShadow: [
             BoxShadow(
-              color: AppColors.custom551684F8,
+              color: colors.primary.withValues(alpha: .28),
               blurRadius: 16,
               offset: Offset(0, 6),
             ),
@@ -252,16 +297,16 @@ class _SendButton extends StatelessWidget {
         ),
         child: Center(
           child: isLoading
-              ? const SizedBox(
+              ? SizedBox(
                   width: 18,
                   height: 18,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: AppColors.white,
+                    color: colors.onPrimary,
                   ),
                 )
-              : const Icon(Icons.send_rounded,
-                  color: AppColors.white, size: 21),
+              : Icon(Icons.send_rounded,
+                  color: colors.onPrimary, size: 21),
         ),
       ),
     );

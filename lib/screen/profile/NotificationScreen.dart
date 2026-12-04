@@ -4,7 +4,6 @@ import 'package:cnattendance/widget/radialDecoration.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_translate/flutter_translate.dart';
 import 'package:get/get.dart';
-import 'package:cnattendance/core/theme/app_colors.dart';
 
 class NotificationScreen extends StatefulWidget {
   @override
@@ -29,18 +28,25 @@ class _NotificationScreenState extends State<NotificationScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Container(
       decoration: RadialDecoration(),
       child: Scaffold(
-          backgroundColor: Colors.transparent,
+          backgroundColor: theme.scaffoldBackgroundColor,
           appBar: AppBar(
             elevation: 0,
-            iconTheme: IconThemeData(color: AppColors.white),
-            backgroundColor: Colors.transparent,
+            scrolledUnderElevation: 0,
+            surfaceTintColor: Colors.transparent,
+            foregroundColor: colors.onSurface,
+            backgroundColor: colors.surface,
             title: Text(translate('notification_screen.notifications'),
-                style: TextStyle(color: AppColors.white)),
+                style: TextStyle(
+                    color: colors.onSurface, fontWeight: FontWeight.w700)),
           ),
           body: RefreshIndicator(
+              color: colors.primary,
+              backgroundColor: colors.surface,
               onRefresh: () {
                 return model.refreshNotifications();
               },

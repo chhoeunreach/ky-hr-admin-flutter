@@ -23,6 +23,8 @@ class DeliveryApiException implements Exception {
 }
 
 class DeliveryApi {
+  static const Duration _actionUploadTimeout = Duration(seconds: 15);
+
   DeliveryApi({Preferences? preferences, http.Client? client})
       : _preferences = preferences ?? Preferences(),
         _transport = client ?? _client;
@@ -276,7 +278,7 @@ class DeliveryApi {
       files: {'action_selfie': selfie},
       send: () => KyHttp.sendMultipart(request, client: _transport)
           .then(http.Response.fromStream)
-          .timeout(const Duration(seconds: 45)),
+          .timeout(_actionUploadTimeout),
     );
     _decode(response);
   }
@@ -306,7 +308,7 @@ class DeliveryApi {
       files: {'completion_selfie': completionSelfie},
       send: () => KyHttp.sendMultipart(request, client: _transport)
           .then(http.Response.fromStream)
-          .timeout(const Duration(seconds: 45)),
+          .timeout(_actionUploadTimeout),
     );
     _decode(response);
   }
@@ -495,7 +497,7 @@ class DeliveryApi {
       files: {'arrival_selfie': arrivalSelfie},
       send: () => KyHttp.sendMultipart(request, client: _transport)
           .then(http.Response.fromStream)
-          .timeout(const Duration(seconds: 45)),
+          .timeout(_actionUploadTimeout),
     );
 
     final json = _decode(response);
@@ -537,7 +539,7 @@ class DeliveryApi {
       send: () => KyHttp.sendMultipart(
         request,
         client: _transport,
-      ).then(http.Response.fromStream).timeout(const Duration(seconds: 45)),
+      ).then(http.Response.fromStream).timeout(_actionUploadTimeout),
     );
 
     final json = _decode(streamedResponse);
@@ -581,7 +583,7 @@ class DeliveryApi {
       files: {'departure_selfie': departureSelfie},
       send: () => KyHttp.sendMultipart(request, client: _transport)
           .then(http.Response.fromStream)
-          .timeout(const Duration(seconds: 45)),
+          .timeout(_actionUploadTimeout),
     );
 
     final json = _decode(response);
@@ -629,7 +631,7 @@ class DeliveryApi {
       send: () => KyHttp.sendMultipart(
         request,
         client: _transport,
-      ).then(http.Response.fromStream).timeout(const Duration(seconds: 45)),
+      ).then(http.Response.fromStream).timeout(_actionUploadTimeout),
     );
 
     final json = _decode(streamedResponse);

@@ -10,6 +10,13 @@ import 'package:cnattendance/core/theme/app_colors.dart';
 class Constant {
   static const appUrl = BackendServerDefaults.primaryUrl;
 
+  /// Public web link for a social feed post. Tapping it opens the app on that
+  /// post (App Links / Universal Links) or, without the app, the landing page.
+  static String socialPostUrl(Object postId) {
+    final base = appUrl.endsWith('/') ? appUrl : '$appUrl/';
+    return '${base}p/$postId';
+  }
+
   static const API_URL = "api";
 
   static const LOGIN_URL = "$API_URL/login";

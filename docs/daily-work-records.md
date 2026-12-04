@@ -29,6 +29,7 @@ Paths use the prefix /api/v1/daily-records. The response uses the existing data 
 | GET work-records | Owner records or assigned incidents, with kind, search, tag, archive, assigned, and page filters |
 | POST work-records | Create an activity, incident, or note. Supply request_id as a UUID to deduplicate retries |
 | POST work-records/{id} | Edit an owned record with its current revision |
+| POST work-records/branch-routes/{routeId}/track-points | Save an active Branch Route GPS point for manager live view |
 | POST work-records/{id}/note | Pin, unpin, archive, or restore |
 | GET and POST drafts/{key} | Read or save encrypted account-scoped form text. An empty POST clears the draft |
 | GET assigned-incidents/{id} | Read an incident explicitly assigned to the caller |
@@ -43,6 +44,8 @@ Paths use the prefix /api/v1/daily-records. The response uses the existing data 
 | GET summary-inbox/{id}/files/{file} | Download an attachment included in a submitted version |
 
 Activity times and incident occurrences are interpreted in Asia/Phnom_Penh. Send dates as YYYY-MM-DD, times as HH:mm, and local date-times as YYYY-MM-DDTHH:mm. Stored timestamps are UTC. Stale edits or decisions return 409. WorkInput.php defines the fields, conditional requirements, and upload limits.
+
+Branch Route requires GPS and background Location access before it can start. Android displays an ongoing location notification; iOS uses its location background mode. To balance battery and trail detail, the app uses medium accuracy, requests Android updates every 30 seconds, and samples after about 80 meters or 45 seconds. Up to 500 points are kept on-device and retried in batches when the connection returns. The admin Branch Routes map polls the active route every 15 seconds while its detail modal is open; completed routes keep their recorded trail for later review.
 
 The web center stays under /admin/daily-records. Submissions, incident management, and category settings use the existing admin authentication and CSRF controls.
 

@@ -157,8 +157,10 @@ class DeliveryTrackerService {
         intervalDuration: const Duration(seconds: 10),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: 'កំពុងដឹកជញ្ជូន',
-          notificationText: 'KY CHECKIN កំពុងតាមដានទីតាំងក្នុងពេលដឹក',
+          notificationText: 'KNEAYERNG កំពុងតាមដានទីតាំងក្នុងពេលដឹក',
           notificationChannelName: 'Delivery location tracking',
+          notificationIcon:
+              AndroidResource(name: 'launcher_icon', defType: 'mipmap'),
           // Hold the CPU awake only while an active route is being tracked;
           // otherwise Android can batch GPS fixes until the screen wakes.
           enableWakeLock: true,

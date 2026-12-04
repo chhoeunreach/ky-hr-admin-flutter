@@ -7,6 +7,7 @@ import 'package:cnattendance/widget/chat/chat_file_bubble.dart';
 import 'package:cnattendance/widget/chat/chat_image_bubble.dart';
 import 'package:cnattendance/widget/chat/chat_location_bubble.dart';
 import 'package:cnattendance/widget/chat/chat_voice_bubble.dart';
+import 'package:cnattendance/widget/chat/chat_emoji_picker.dart';
 import 'package:cnattendance/utils/constant.dart';
 import 'package:cnattendance/widget/radialDecoration.dart';
 import 'package:flutter/material.dart';
@@ -17,6 +18,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
 import 'package:cnattendance/widgets/app_cached_image.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:geolocator/geolocator.dart';
 
 class GroupChatScreen extends StatefulWidget {
   final int groupId;
@@ -59,50 +61,86 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = _GroupChatPalette.of(context);
     return Container(
       decoration: RadialDecoration(),
       child: Scaffold(
-        backgroundColor: Colors.transparent,
+        backgroundColor: colors.canvas,
         appBar: AppBar(
           elevation: 0,
-          backgroundColor: Colors.transparent,
+          backgroundColor: colors.surface,
+          foregroundColor: colors.ink,
+          surfaceTintColor: Colors.transparent,
+          automaticallyImplyLeading: false,
+          leadingWidth: 56,
+          leading: Padding(
+            padding: const EdgeInsets.only(left: 8, top: 6, bottom: 6),
+            child: IconButton(
+              tooltip: 'Back',
+              onPressed: () => Get.back(),
+              style: IconButton.styleFrom(
+                backgroundColor: colors.isDark
+                    ? const Color(0xFF24344A)
+                    : const Color(0xFFEAF0F7),
+                foregroundColor: colors.ink,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: colors.border),
+                ),
+              ),
+              icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 17),
+            ),
+          ),
           titleSpacing: 0,
+          shape: Border(
+            bottom: BorderSide(color: colors.border),
+          ),
           title: Obx(() {
             final group = _controller.currentGroup.value;
-            return GestureDetector(
+            return InkWell(
+              borderRadius: BorderRadius.circular(16),
               onTap: () =>
                   Get.to(() => GroupInfoScreen(groupId: widget.groupId)),
               child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   CircleAvatar(
                     radius: 18,
-                    backgroundColor: AppColors.white12,
+                    backgroundColor: colors.primary,
                     backgroundImage: group?.avatar != null
                         ? CachedNetworkImageProvider(group!.avatar!)
                         : null,
                     child: group?.avatar == null
-                        ? const Icon(Icons.group,
-                            size: 18, color: AppColors.white54)
+                        ? const Icon(Icons.groups_rounded,
+                            size: 20, color: Colors.white)
                         : null,
                   ),
                   const SizedBox(width: 10),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        group?.name ?? _controller.currentGroupName.value,
-                        style: const TextStyle(
-                            color: AppColors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600),
-                      ),
-                      if (group != null)
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                         Text(
-                          '${group.memberCount} members',
-                          style: const TextStyle(
-                              color: AppColors.white54, fontSize: 12),
+                          group?.name ?? _controller.currentGroupName.value,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: colors.ink,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                    ],
+                        Text(
+                          group != null
+                              ? '${group.memberCount} members'
+                              : 'Group chat',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: colors.muted, fontSize: 12),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -110,11 +148,13 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
           }),
           actions: [
             IconButton(
-              icon: const Icon(Icons.wallpaper_rounded, color: AppColors.white),
+              tooltip: 'Chat background',
+              icon: const Icon(Icons.wallpaper_rounded),
               onPressed: _showBackgroundOptions,
             ),
             IconButton(
-              icon: const Icon(Icons.info_outline, color: AppColors.white),
+              tooltip: 'Group info and settings',
+              icon: const Icon(Icons.info_outline_rounded),
               onPressed: () =>
                   Get.to(() => GroupInfoScreen(groupId: widget.groupId)),
             ),
@@ -127,28 +167,27 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                 child: Obx(() {
                   if (_controller.isLoading.value &&
                       _controller.chatMessages.isEmpty) {
-                    return const Center(
+                    return Center(
                         child:
-                            CircularProgressIndicator(color: AppColors.white));
+                            CircularProgressIndicator(color: colors.primary));
                   }
                   if (_controller.chatMessages.isEmpty) {
                     return Center(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.chat_bubble_outline,
-                              color: AppColors.white24, size: 56),
+                          Icon(Icons.forum_outlined,
+                              color: colors.muted.withValues(alpha: .5),
+                              size: 56),
                           const SizedBox(height: 12),
-                          const Text(
+                          Text(
                             'No messages yet',
-                            style: TextStyle(
-                                color: AppColors.white38, fontSize: 15),
+                            style: TextStyle(color: colors.ink, fontSize: 15),
                           ),
                           const SizedBox(height: 4),
-                          const Text(
+                          Text(
                             'Say hello to the group!',
-                            style: TextStyle(
-                                color: AppColors.white24, fontSize: 13),
+                            style: TextStyle(color: colors.muted, fontSize: 13),
                           ),
                         ],
                       ),
@@ -158,7 +197,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                     children: [
                       Obx(() => DecoratedBox(
                             decoration: _groupBackgroundDecoration(
-                                _controller.backgroundPath.value),
+                                _controller.backgroundPath.value, colors),
                             child: ListView.builder(
                               controller: _controller.scrollController,
                               padding: const EdgeInsets.only(top: 8, bottom: 8),
@@ -214,7 +253,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                             bottom: 8,
                             right: 16,
                             child: FloatingActionButton.small(
-                              backgroundColor: AppColors.customFF036EB7,
+                              backgroundColor: colors.primary,
                               onPressed: _controller.scrollToBottom,
                               child: const Icon(Icons.keyboard_arrow_down,
                                   color: AppColors.white),
@@ -373,7 +412,10 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
 
   Future<void> _pickImage() async {
     setState(() => _showAttachments = false);
-    final picked = await _picker.pickImage(source: ImageSource.gallery);
+    final picked = await _picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 85,
+    );
     if (picked != null) {
       _controller.sendImageMessage(widget.groupId, picked.path);
     }
@@ -397,63 +439,161 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   }
 
   void _showLocationPicker() {
+    final colors = _GroupChatPalette.of(context);
     final latController = TextEditingController();
     final lngController = TextEditingController();
+    var isGettingLocation = false;
+    String? locationAccuracyLabel;
     Get.dialog(
-      AlertDialog(
-        backgroundColor: AppColors.customFF0A1E3D,
-        title: const Text('Send Location',
-            style: TextStyle(color: AppColors.white)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: latController,
-              keyboardType: TextInputType.number,
-              style: const TextStyle(color: AppColors.white),
-              decoration: InputDecoration(
-                labelText: 'Latitude',
-                labelStyle: const TextStyle(color: AppColors.white54),
-                enabledBorder: const OutlineInputBorder(
-                    borderSide: BorderSide(color: AppColors.white24)),
-                focusedBorder: const OutlineInputBorder(
-                    borderSide: BorderSide(color: AppColors.amber)),
+      StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          backgroundColor: colors.surface,
+          title: Text('Send Location', style: TextStyle(color: colors.ink)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: isGettingLocation
+                      ? null
+                      : () async {
+                          setDialogState(() => isGettingLocation = true);
+                          try {
+                            if (!await Geolocator.isLocationServiceEnabled()) {
+                              showToast(
+                                  'Turn on location services to get your current location.');
+                              await Geolocator.openLocationSettings();
+                              return;
+                            }
+
+                            var permission = await Geolocator.checkPermission();
+                            if (permission == LocationPermission.denied) {
+                              permission = await Geolocator.requestPermission();
+                            }
+                            if (permission ==
+                                LocationPermission.deniedForever) {
+                              showToast(
+                                  'Allow location access in app settings to continue.');
+                              await Geolocator.openAppSettings();
+                              return;
+                            }
+                            if (permission == LocationPermission.denied) {
+                              showToast('Location permission was not granted.');
+                              return;
+                            }
+
+                            final position =
+                                await Geolocator.getCurrentPosition(
+                              locationSettings: const LocationSettings(
+                                accuracy: LocationAccuracy.high,
+                                timeLimit: Duration(seconds: 15),
+                                distanceFilter: 0,
+                              ),
+                            );
+                            if (!dialogContext.mounted) return;
+                            setDialogState(() {
+                              latController.text =
+                                  position.latitude.toStringAsFixed(6);
+                              lngController.text =
+                                  position.longitude.toStringAsFixed(6);
+                              locationAccuracyLabel =
+                                  'GPS accuracy: about ±${position.accuracy.round()} m';
+                            });
+                          } catch (error) {
+                            showToast(
+                                'Could not get current location. Try again.');
+                          } finally {
+                            if (dialogContext.mounted) {
+                              setDialogState(() => isGettingLocation = false);
+                            }
+                          }
+                        },
+                  icon: isGettingLocation
+                      ? SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: colors.primary,
+                          ),
+                        )
+                      : Icon(Icons.my_location_rounded, color: colors.primary),
+                  label: Text(
+                    isGettingLocation
+                        ? 'Getting location…'
+                        : 'Use my current location',
+                    style: TextStyle(color: colors.primary),
+                  ),
+                ),
               ),
-              cursorColor: AppColors.white,
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: lngController,
-              keyboardType: TextInputType.number,
-              style: const TextStyle(color: AppColors.white),
-              decoration: InputDecoration(
-                labelText: 'Longitude',
-                labelStyle: const TextStyle(color: AppColors.white54),
-                enabledBorder: const OutlineInputBorder(
-                    borderSide: BorderSide(color: AppColors.white24)),
-                focusedBorder: const OutlineInputBorder(
-                    borderSide: BorderSide(color: AppColors.amber)),
+              if (locationAccuracyLabel != null) ...[
+                const SizedBox(height: 4),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    locationAccuracyLabel!,
+                    style: TextStyle(color: colors.muted, fontSize: 12),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              TextField(
+                controller: latController,
+                keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true, signed: true),
+                style: TextStyle(color: colors.ink),
+                decoration: InputDecoration(
+                  labelText: 'Latitude',
+                  labelStyle: TextStyle(color: colors.muted),
+                  enabledBorder: OutlineInputBorder(
+                      borderSide: BorderSide(color: colors.border)),
+                  focusedBorder: OutlineInputBorder(
+                      borderSide: BorderSide(color: colors.primary)),
+                ),
+                cursorColor: colors.primary,
               ),
-              cursorColor: AppColors.white,
+              const SizedBox(height: 10),
+              TextField(
+                controller: lngController,
+                keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true, signed: true),
+                style: TextStyle(color: colors.ink),
+                decoration: InputDecoration(
+                  labelText: 'Longitude',
+                  labelStyle: TextStyle(color: colors.muted),
+                  enabledBorder: OutlineInputBorder(
+                      borderSide: BorderSide(color: colors.border)),
+                  focusedBorder: OutlineInputBorder(
+                      borderSide: BorderSide(color: colors.primary)),
+                ),
+                cursorColor: colors.primary,
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Get.back(), child: const Text('Cancel')),
+            TextButton(
+              onPressed: () {
+                final lat = double.tryParse(latController.text.trim());
+                final lng = double.tryParse(lngController.text.trim());
+                if (lat == null ||
+                    lng == null ||
+                    lat < -90 ||
+                    lat > 90 ||
+                    lng < -180 ||
+                    lng > 180) {
+                  showToast('Enter valid latitude and longitude.');
+                  return;
+                }
+                Get.back();
+                _controller.sendLocationMessage(widget.groupId, lat, lng);
+              },
+              child: Text('Send', style: TextStyle(color: colors.primary)),
             ),
           ],
         ),
-        actions: [
-          TextButton(onPressed: () => Get.back(), child: const Text('Cancel')),
-          TextButton(
-            onPressed: () {
-              final lat = double.tryParse(latController.text);
-              final lng = double.tryParse(lngController.text);
-              if (lat != null && lng != null) {
-                Get.back();
-                _controller.sendLocationMessage(widget.groupId, lat, lng);
-              } else {
-                showToast('Invalid coordinates');
-              }
-            },
-            child: const Text('Send', style: TextStyle(color: AppColors.amber)),
-          ),
-        ],
       ),
     );
   }
@@ -476,6 +616,7 @@ class _DateSeparator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = _GroupChatPalette.of(context);
     String label;
     try {
       final dt = DateTime.parse(date);
@@ -500,17 +641,15 @@ class _DateSeparator extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 20),
       child: Center(
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
           decoration: BoxDecoration(
-            color: AppColors.white.withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(12),
+            color: colors.dateChip,
+            borderRadius: BorderRadius.circular(20),
           ),
           child: Text(
             label,
-            style: const TextStyle(
-                color: AppColors.white54,
-                fontSize: 12,
-                fontWeight: FontWeight.w600),
+            style: TextStyle(
+                color: colors.muted, fontSize: 12, fontWeight: FontWeight.w600),
           ),
         ),
       ),
@@ -539,6 +678,7 @@ class _MessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = _GroupChatPalette.of(context);
     final borderRadius = BorderRadius.only(
       topLeft: const Radius.circular(18),
       topRight: const Radius.circular(18),
@@ -563,154 +703,182 @@ class _MessageBubble extends StatelessWidget {
               child: Text(
                 message.senderName,
                 style: TextStyle(
-                  color: _senderColor(message.senderName),
+                  color: _senderColor(message.senderName, colors.isDark),
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),
               ),
             ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              if (!isMe && isGroupEnd)
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: CircleAvatar(
-                    radius: 14,
-                    backgroundColor: AppColors.white12,
-                    backgroundImage: message.senderAvatar != null
-                        ? CachedNetworkImageProvider(message.senderAvatar!)
-                        : null,
-                    child: message.senderAvatar == null
-                        ? const Icon(Icons.person,
-                            size: 14, color: AppColors.white38)
-                        : null,
-                  ),
-                )
-              else if (!isMe)
-                const SizedBox(width: 34),
-              Flexible(
-                child: GestureDetector(
-                  onTap: onTap,
-                  onLongPress: onLongPress,
-                  child: Container(
-                    constraints: BoxConstraints(
-                      maxWidth: isMe
-                          ? MediaQuery.of(context).size.width * 0.75
-                          : MediaQuery.of(context).size.width * 0.7,
+          Align(
+            alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (!isMe && isGroupEnd)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: CircleAvatar(
+                      radius: 14,
+                      backgroundColor: colors.avatarFallback,
+                      backgroundImage: message.senderAvatar != null
+                          ? CachedNetworkImageProvider(message.senderAvatar!)
+                          : null,
+                      child: message.senderAvatar == null
+                          ? Icon(Icons.person, size: 14, color: colors.muted)
+                          : null,
                     ),
-                    padding: EdgeInsets.all(message.isImage ? 4 : 12),
-                    decoration: BoxDecoration(
-                      color: isMe
-                          ? AppColors.customFF1A3A6B
-                          : AppColors.white.withValues(alpha: 0.08),
-                      borderRadius: borderRadius,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (message.isDeleted)
-                          const Text(
-                            'Message deleted',
-                            style: TextStyle(
-                              color: AppColors.white54,
-                              fontSize: 15,
-                              fontStyle: FontStyle.italic,
-                            ),
+                  )
+                else if (!isMe)
+                  const SizedBox(width: 34),
+                Flexible(
+                  child: GestureDetector(
+                    onTap: onTap,
+                    onLongPress: onLongPress,
+                    child: Container(
+                      constraints: BoxConstraints(
+                        maxWidth: isMe
+                            ? MediaQuery.of(context).size.width * 0.75
+                            : MediaQuery.of(context).size.width * 0.7,
+                      ),
+                      padding: EdgeInsets.all(message.isImage ? 4 : 12),
+                      decoration: BoxDecoration(
+                        color: isMe ? colors.outgoing : colors.surface,
+                        borderRadius: borderRadius,
+                        border: isMe ? null : Border.all(color: colors.border),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x0A14233B),
+                            blurRadius: 8,
+                            offset: Offset(0, 2),
                           ),
-                        if (!message.isDeleted &&
-                            message.isText &&
-                            message.message != null)
-                          Text(
-                            message.message!,
-                            style: const TextStyle(
-                                color: AppColors.white,
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (message.isDeleted)
+                            Text(
+                              'Message deleted',
+                              style: TextStyle(
+                                color: isMe
+                                    ? Colors.white.withValues(alpha: .78)
+                                    : colors.muted,
                                 fontSize: 15,
-                                height: 1.3),
-                          ),
-                        if (!message.isDeleted &&
-                            message.isImage &&
-                            message.mediaUrl != null)
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: ChatImageBubble(
-                              imageUrl: message.mediaUrl!,
-                              width: message.mediaWidth,
-                              height: message.mediaHeight,
-                            ),
-                          ),
-                        if (!message.isDeleted && message.isFile)
-                          ChatFileBubble(
-                            fileUrl: message.mediaUrl ?? '',
-                            fileName: message.fileName ?? '',
-                            isIncoming: !isMe,
-                          ),
-                        if (!message.isDeleted && message.isVoice)
-                          ChatVoiceBubble(
-                            mediaUrl: message.mediaUrl ?? '',
-                            mediaPath: message.mediaPath ?? '',
-                            isIncoming: !isMe,
-                            durationSeconds: message.durationSeconds,
-                          ),
-                        if (!message.isDeleted && message.isLocation)
-                          ChatLocationBubble(
-                            latitude: message.latitude ?? 0,
-                            longitude: message.longitude ?? 0,
-                            isIncoming: !isMe,
-                          ),
-                        const SizedBox(height: 4),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (message.createdAt != null)
-                              Text(
-                                _formatTime(message.createdAt!),
-                                style: TextStyle(
-                                  color: isMe
-                                      ? AppColors.white38
-                                      : AppColors.white38,
-                                  fontSize: 11,
-                                ),
+                                fontStyle: FontStyle.italic,
                               ),
-                            if (isMe) ...[
-                              const SizedBox(width: 4),
-                              Icon(Icons.check,
-                                  size: 14, color: AppColors.white38),
-                            ],
-                            if (message.isEdited && !message.isDeleted) ...[
-                              const SizedBox(width: 5),
-                              const Text('Edited',
+                            ),
+                          if (!message.isDeleted &&
+                              message.isText &&
+                              message.message != null)
+                            Text(
+                              message.message!,
+                              style: TextStyle(
+                                  color: isMe ? Colors.white : colors.ink,
+                                  fontSize: 15,
+                                  height: 1.3),
+                            ),
+                          if (!message.isDeleted &&
+                              message.isImage &&
+                              message.mediaUrl != null)
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: ChatImageBubble(
+                                imageUrl: message.mediaUrl!,
+                                width: message.mediaWidth,
+                                height: message.mediaHeight,
+                              ),
+                            ),
+                          if (!message.isDeleted && message.isFile)
+                            ChatFileBubble(
+                              fileUrl: message.mediaUrl ?? '',
+                              fileName: message.fileName ?? '',
+                              isIncoming: !isMe,
+                              lightIncoming: !colors.isDark,
+                            ),
+                          if (!message.isDeleted && message.isVoice)
+                            ChatVoiceBubble(
+                              mediaUrl: message.mediaUrl ?? '',
+                              mediaPath: message.mediaPath ?? '',
+                              isIncoming: !isMe,
+                              durationSeconds: message.durationSeconds,
+                              lightIncoming: !colors.isDark,
+                            ),
+                          if (!message.isDeleted && message.isLocation)
+                            ChatLocationBubble(
+                              latitude: message.latitude ?? 0,
+                              longitude: message.longitude ?? 0,
+                              isIncoming: !isMe,
+                              lightIncoming: !colors.isDark,
+                            ),
+                          const SizedBox(height: 4),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (message.createdAt != null)
+                                Text(
+                                  _formatTime(message.createdAt!),
                                   style: TextStyle(
-                                      color: AppColors.white38, fontSize: 11)),
+                                    color: isMe
+                                        ? Colors.white.withValues(alpha: .72)
+                                        : colors.muted,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              if (isMe) ...[
+                                const SizedBox(width: 4),
+                                Icon(Icons.check,
+                                    size: 14,
+                                    color: Colors.white.withValues(alpha: .72)),
+                              ],
+                              if (message.isEdited && !message.isDeleted) ...[
+                                const SizedBox(width: 5),
+                                Text('Edited',
+                                    style: TextStyle(
+                                        color: isMe
+                                            ? Colors.white
+                                                .withValues(alpha: .72)
+                                            : colors.muted,
+                                        fontSize: 11)),
+                              ],
                             ],
-                          ],
-                        ),
-                      ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              if (!isMe && !isGroupEnd) const SizedBox(width: 34),
-            ],
+                if (!isMe && !isGroupEnd) const SizedBox(width: 34),
+              ],
+            ),
           ),
         ],
       ),
     );
   }
 
-  Color _senderColor(String name) {
+  Color _senderColor(String name, bool isDark) {
     final hash = name.hashCode;
-    final colors = [
-      AppColors.amber[200],
-      AppColors.green[200],
-      AppColors.purple[200],
-      AppColors.orange[200],
-      AppColors.teal[200],
-      AppColors.pink[200],
-      AppColors.cyan[200],
-    ];
+    final colors = isDark
+        ? [
+            AppColors.amber[200],
+            AppColors.green[200],
+            AppColors.purple[200],
+            AppColors.orange[200],
+            AppColors.teal[200],
+            AppColors.pink[200],
+            AppColors.cyan[200],
+          ]
+        : [
+            AppColors.amber[800],
+            AppColors.green[800],
+            AppColors.purple[800],
+            AppColors.orange[800],
+            AppColors.teal[800],
+            AppColors.pink[800],
+            AppColors.cyan[800],
+          ];
     return colors[hash.abs() % colors.length]!;
   }
 
@@ -723,7 +891,8 @@ class _MessageBubble extends StatelessWidget {
   }
 }
 
-BoxDecoration _groupBackgroundDecoration(String path) {
+BoxDecoration _groupBackgroundDecoration(
+    String path, _GroupChatPalette colors) {
   if (path.trim().isNotEmpty && File(path).existsSync()) {
     return BoxDecoration(
       image: DecorationImage(
@@ -736,7 +905,66 @@ BoxDecoration _groupBackgroundDecoration(String path) {
       ),
     );
   }
-  return const BoxDecoration();
+  return BoxDecoration(color: colors.canvas);
+}
+
+class _GroupChatPalette {
+  final bool isDark;
+  final Color canvas;
+  final Color surface;
+  final Color ink;
+  final Color muted;
+  final Color primary;
+  final Color outgoing;
+  final Color border;
+  final Color dateChip;
+  final Color avatarFallback;
+  final Color composer;
+
+  const _GroupChatPalette._({
+    required this.isDark,
+    required this.canvas,
+    required this.surface,
+    required this.ink,
+    required this.muted,
+    required this.primary,
+    required this.outgoing,
+    required this.border,
+    required this.dateChip,
+    required this.avatarFallback,
+    required this.composer,
+  });
+
+  factory _GroupChatPalette.of(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return isDark
+        ? const _GroupChatPalette._(
+            isDark: true,
+            canvas: Color(0xFF0E1726),
+            surface: Color(0xFF162235),
+            ink: Color(0xFFE8EEF7),
+            muted: Color(0xFF9AAAC0),
+            primary: Color(0xFF378CE8),
+            outgoing: Color(0xFF24589D),
+            border: Color(0xFF263750),
+            dateChip: Color(0xFF23324A),
+            avatarFallback: Color(0xFF263750),
+            composer: Color(0xFF111E30),
+          )
+        : const _GroupChatPalette._(
+            isDark: false,
+            canvas: Color(0xFFF3F6FC),
+            surface: Color(0xFFFFFFFF),
+            ink: Color(0xFF17243A),
+            muted: Color(0xFF77849A),
+            primary: Color(0xFF1677D2),
+            outgoing: Color(0xFF24589D),
+            border: Color(0xFFE4EAF3),
+            dateChip: Color(0xFFE4EAF3),
+            avatarFallback: Color(0xFFE8EEF7),
+            composer: Color(0xFFF8FAFD),
+          );
+  }
 }
 
 class _GroupActionSheet extends StatelessWidget {
@@ -746,10 +974,11 @@ class _GroupActionSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = _GroupChatPalette.of(context);
     return SafeArea(
       child: Container(
-        decoration: const BoxDecoration(
-          color: AppColors.customFF0D1F41,
+        decoration: BoxDecoration(
+          color: colors.surface,
           borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
         ),
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
@@ -774,7 +1003,8 @@ class _GroupActionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = isDestructive ? AppColors.customFFFF6B6B : AppColors.white;
+    final colors = _GroupChatPalette.of(context);
+    final color = isDestructive ? AppColors.customFFFF6B6B : colors.ink;
     return ListTile(
       leading: Icon(icon, color: color),
       title: Text(label, style: TextStyle(color: color)),
@@ -807,6 +1037,7 @@ class _ChatInputBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Obx(() {
+      final colors = _GroupChatPalette.of(context);
       final isRecordingActive = controller.isRecording.value ||
           controller.hasPendingVoiceRecording.value;
       return Column(
@@ -816,10 +1047,8 @@ class _ChatInputBar extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(
-                color: AppColors.black.withValues(alpha: 0.15),
-                border: Border(
-                    top: BorderSide(
-                        color: AppColors.white.withValues(alpha: 0.05))),
+                color: colors.surface,
+                border: Border(top: BorderSide(color: colors.border)),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -852,12 +1081,10 @@ class _ChatInputBar extends StatelessWidget {
               ),
             ),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: AppColors.white.withValues(alpha: 0.05),
-              border: Border(
-                  top: BorderSide(
-                      color: AppColors.white.withValues(alpha: 0.08))),
+              color: colors.surface,
+              border: Border(top: BorderSide(color: colors.border)),
             ),
             child: isRecordingActive
                 ? _GroupRecordingControls(
@@ -867,17 +1094,35 @@ class _ChatInputBar extends StatelessWidget {
                       GestureDetector(
                         onTap: onToggleAttachments,
                         child: Container(
-                          width: 36,
-                          height: 36,
+                          width: 40,
+                          height: 40,
                           decoration: BoxDecoration(
                             color: showAttachments
-                                ? AppColors.customFF036EB7
-                                : AppColors.white.withValues(alpha: 0.1),
+                                ? colors.primary
+                                : colors.avatarFallback,
                             borderRadius: BorderRadius.circular(18),
                           ),
                           child: Icon(
                             showAttachments ? Icons.close : Icons.add,
-                            color: AppColors.white,
+                            color:
+                                showAttachments ? Colors.white : colors.primary,
+                            size: 20,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      GestureDetector(
+                        onTap: controller.isSending.value ? null : onPickImage,
+                        child: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: colors.avatarFallback,
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: Icon(
+                            Icons.photo_camera_rounded,
+                            color: colors.primary,
                             size: 20,
                           ),
                         ),
@@ -891,15 +1136,15 @@ class _ChatInputBar extends StatelessWidget {
                                 controller.startVoiceRecording();
                               },
                         child: Container(
-                          width: 36,
-                          height: 36,
+                          width: 38,
+                          height: 38,
                           decoration: BoxDecoration(
-                            color: AppColors.white.withValues(alpha: 0.1),
+                            color: colors.avatarFallback,
                             borderRadius: BorderRadius.circular(18),
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.mic,
-                            color: AppColors.white,
+                            color: colors.muted,
                             size: 20,
                           ),
                         ),
@@ -907,23 +1152,51 @@ class _ChatInputBar extends StatelessWidget {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          padding: const EdgeInsets.symmetric(horizontal: 15),
                           decoration: BoxDecoration(
-                            color: AppColors.white.withValues(alpha: 0.06),
-                            borderRadius: BorderRadius.circular(22),
+                            color: colors.composer,
+                            borderRadius: BorderRadius.circular(24),
+                            border: Border.all(color: colors.border, width: 1),
                           ),
                           child: TextField(
                             controller: controller.chatController,
-                            style: const TextStyle(
-                                color: AppColors.white, fontSize: 15),
-                            decoration: const InputDecoration(
-                              hintText: 'Message...',
-                              hintStyle: TextStyle(color: AppColors.grey),
-                              border: InputBorder.none,
-                              contentPadding:
-                                  EdgeInsets.symmetric(vertical: 10),
+                            minLines: 1,
+                            maxLines: 4,
+                            style: TextStyle(
+                              color: colors.ink,
+                              fontSize: 15,
+                              height: 1.35,
                             ),
-                            cursorColor: AppColors.white,
+                            decoration: InputDecoration(
+                              hintText: 'Message...',
+                              hintMaxLines: 1,
+                              hintStyle: TextStyle(
+                                color: colors.muted,
+                                fontSize: 16,
+                              ),
+                              suffixIcon: IconButton(
+                                tooltip: 'Add emoji',
+                                onPressed: () => showChatEmojiPicker(
+                                  context,
+                                  controller.chatController,
+                                ),
+                                icon: Icon(
+                                  Icons.sentiment_satisfied_alt_rounded,
+                                  color: colors.muted,
+                                  size: 24,
+                                ),
+                              ),
+                              suffixIconConstraints: const BoxConstraints(
+                                minWidth: 46,
+                                minHeight: 44,
+                              ),
+                              border: InputBorder.none,
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: 11,
+                              ),
+                            ),
+                            cursorColor: colors.primary,
                             textInputAction: TextInputAction.send,
                             onSubmitted: (value) =>
                                 controller.sendTextMessage(groupId, value),
@@ -932,27 +1205,27 @@ class _ChatInputBar extends StatelessWidget {
                       ),
                       const SizedBox(width: 6),
                       controller.isSending.value
-                          ? const Padding(
-                              padding: EdgeInsets.all(8),
+                          ? Padding(
+                              padding: const EdgeInsets.all(8),
                               child: SizedBox(
                                 width: 22,
                                 height: 22,
                                 child: CircularProgressIndicator(
-                                    strokeWidth: 2, color: AppColors.white54),
+                                    strokeWidth: 2, color: colors.muted),
                               ),
                             )
                           : GestureDetector(
                               onTap: () {
                                 final text = controller.chatController.text;
-                                if (text.isNotEmpty) {
+                                if (text.trim().isNotEmpty) {
                                   controller.sendTextMessage(groupId, text);
                                 }
                               },
                               child: Container(
-                                width: 36,
-                                height: 36,
-                                decoration: const BoxDecoration(
-                                  color: AppColors.customFF036EB7,
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: colors.primary,
                                   shape: BoxShape.circle,
                                 ),
                                 child: const Icon(Icons.send,
@@ -979,6 +1252,7 @@ class _GroupRecordingControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = _GroupChatPalette.of(context);
     return Obx(() {
       final isRecording = controller.isRecording.value;
       final isSending = controller.isSending.value;
@@ -1008,9 +1282,9 @@ class _GroupRecordingControls extends StatelessWidget {
               height: 42,
               padding: const EdgeInsets.symmetric(horizontal: 14),
               decoration: BoxDecoration(
-                color: AppColors.customFF14264C,
+                color: colors.composer,
                 borderRadius: BorderRadius.circular(21),
-                border: Border.all(color: AppColors.customFF24406F),
+                border: Border.all(color: colors.border),
               ),
               child: Row(
                 children: [
@@ -1022,8 +1296,8 @@ class _GroupRecordingControls extends StatelessWidget {
                   const SizedBox(width: 8),
                   Text(
                     _formatDuration(seconds),
-                    style: const TextStyle(
-                      color: AppColors.white,
+                    style: TextStyle(
+                      color: colors.ink,
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
                     ),
@@ -1048,13 +1322,13 @@ class _GroupRecordingControls extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           isSending
-              ? const Padding(
+              ? Padding(
                   padding: EdgeInsets.all(8),
                   child: SizedBox(
                     width: 22,
                     height: 22,
                     child: CircularProgressIndicator(
-                        strokeWidth: 2, color: AppColors.white54),
+                        strokeWidth: 2, color: colors.muted),
                   ),
                 )
               : GestureDetector(
@@ -1062,8 +1336,8 @@ class _GroupRecordingControls extends StatelessWidget {
                   child: Container(
                     width: 36,
                     height: 36,
-                    decoration: const BoxDecoration(
-                      color: AppColors.customFF036EB7,
+                    decoration: BoxDecoration(
+                      color: colors.primary,
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(Icons.send,

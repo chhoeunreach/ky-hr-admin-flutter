@@ -2,49 +2,39 @@ import 'package:cnattendance/provider/notificationcontroller.dart';
 import 'package:cnattendance/widget/notification/notificationcard.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:cnattendance/core/theme/app_colors.dart';
 
 class NotificationList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final NotificationController model = Get.find();
+    final colors = Theme.of(context).colorScheme;
     return Obx(
       () {
         if (model.isInitialLoading.value && model.notificationList.isEmpty) {
-          return const Center(
-            child: CircularProgressIndicator(),
+          return Center(
+            child: CircularProgressIndicator(color: colors.primary),
           );
         }
 
         if (model.errorMessage.value.isNotEmpty &&
             model.notificationList.isEmpty) {
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(
-                model.errorMessage.value,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: AppColors.white),
-              ),
-            ),
+          return _NotificationStateView(
+            icon: Icons.cloud_off_rounded,
+            title: 'Could not load notifications',
+            message: model.errorMessage.value,
           );
         }
 
         if (model.notificationList.isEmpty) {
-          return const Center(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Text(
-                'No notifications found',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.white),
-              ),
-            ),
+          return const _NotificationStateView(
+            icon: Icons.notifications_none_rounded,
+            title: 'You’re all caught up',
+            message: 'New notifications will appear here.',
           );
         }
 
         return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
           child: ListView.builder(
               primary: false,
               controller: model.controller,
@@ -52,10 +42,10 @@ class NotificationList extends StatelessWidget {
                   (model.isLoadingMore.value ? 1 : 0),
               itemBuilder: (ctx, index) {
                 if (index >= model.notificationList.length) {
-                  return const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
                     child: Center(
-                      child: CircularProgressIndicator(),
+                      child: CircularProgressIndicator(color: colors.primary),
                     ),
                   );
                 }
@@ -66,6 +56,70 @@ class NotificationList extends StatelessWidget {
               }),
         );
       },
+    );
+  }
+}
+
+class _NotificationStateView extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String message;
+
+  const _NotificationStateView({
+    required this.icon,
+    required this.title,
+    required this.message,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [
+        SizedBox(
+          height: MediaQuery.sizeOf(context).height * .62,
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 76,
+                    height: 76,
+                    decoration: BoxDecoration(
+                      color: colors.primary.withValues(alpha: .10),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(icon, size: 36, color: colors.primary),
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: colors.onSurface,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    message,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: colors.onSurface.withValues(alpha: .68),
+                      fontSize: 14,
+                      height: 1.45,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

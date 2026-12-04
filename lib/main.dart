@@ -18,6 +18,7 @@ import 'package:cnattendance/provider/ssfprovider.dart';
 import 'package:cnattendance/services/background_sync_manager.dart';
 import 'package:cnattendance/services/database_helper.dart';
 import 'package:cnattendance/services/push_notification_service.dart';
+import 'package:cnattendance/services/deep_link_service.dart';
 import 'package:cnattendance/services/server_url_resolver.dart';
 import 'package:cnattendance/screen/auth/login_screen.dart';
 import 'package:cnattendance/screen/dashboard/dashboard_screen.dart';
@@ -43,6 +44,7 @@ import 'package:cnattendance/widget/enterprise/app_motion.dart';
 import 'package:cnattendance/widget/enterprise/rose_pink_effects.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -58,6 +60,9 @@ import 'package:cnattendance/core/theme/app_colors.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await SystemChrome.setPreferredOrientations(
+    const [DeviceOrientation.portraitUp],
+  );
   ErrorWidget.builder = (details) {
     debugPrint('Widget build failed: ${details.exception}');
     return const Material(
@@ -141,6 +146,9 @@ Future<void> main() async {
 
     runApp(LocalizedApp(delegate, MyApp()));
     Future.microtask(() => IncomingChatListener.instance.start());
+    // Share links tapped while the app was closed arrive here; they are held
+    // until the dashboard confirms an authenticated session.
+    unawaited(DeepLinkService.instance.initialize());
     unawaited(PushNotificationService.finishStartupSetup());
     configLoading();
     // Offline-first queue recovery and the background worker are not needed to

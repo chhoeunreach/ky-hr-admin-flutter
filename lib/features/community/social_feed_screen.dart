@@ -19,6 +19,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 import 'package:video_thumbnail/video_thumbnail.dart';
 import 'package:cnattendance/provider/dashboardprovider.dart';
+import 'package:cnattendance/widget/dashboard_drawer_scope.dart';
 import 'community_api.dart';
 import 'community_media_picker.dart';
 import 'community_media.dart';
@@ -28,6 +29,7 @@ import 'mention_directory.dart';
 import 'mention_field.dart';
 import 'package:flutter/foundation.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
+import 'package:cnattendance/utils/constant.dart';
 
 extension _CommunityTheme on BuildContext {
   ColorScheme get _communityColors => Theme.of(this).colorScheme;
@@ -43,11 +45,14 @@ extension _CommunityTheme on BuildContext {
 }
 
 AppBar _communityAppBar(BuildContext context, String title,
-    {bool automaticallyImplyLeading = true, List<Widget>? actions}) {
+    {bool automaticallyImplyLeading = true,
+    Widget? leading,
+    List<Widget>? actions}) {
   final colors = context._communityColors;
   final foreground = colors.onPrimaryContainer;
   return AppBar(
     automaticallyImplyLeading: automaticallyImplyLeading,
+    leading: leading,
     backgroundColor: colors.primaryContainer,
     foregroundColor: foreground,
     iconTheme: IconThemeData(color: foreground),
@@ -123,8 +128,10 @@ class SocialFeedScreen extends StatefulWidget {
       this.api,
       this.onImmersiveChanged,
       this.showBackButton = true,
+      this.showMenuButton = false,
       this.profileAuthor});
   final bool showBackButton;
+  final bool showMenuButton;
   final CommunityApi? api;
   final ValueChanged<bool>? onImmersiveChanged;
 
@@ -660,7 +667,8 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> {
   }
 
   Future<void> _copyPostLink(Map<String, dynamic> post) async {
-    await Clipboard.setData(ClipboardData(text: 'social-feed/${post['id']}'));
+    await Clipboard.setData(
+        ClipboardData(text: Constant.socialPostUrl(post['id'])));
     if (mounted)
       ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(communityText('Post link copied.'))));
@@ -680,10 +688,8 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> {
   Future<void> _sendPost(Map<String, dynamic> post) async {
     final text = [
       '${post['body'] ?? ''}'.trim(),
-      if (post['media_url'] != null) '${post['media_url']}',
-      for (final media in post['media'] is List ? post['media'] as List : [])
-        if (media is Map && media['media_url'] != null) '${media['media_url']}',
-    ].where((part) => part.isNotEmpty).join('\n');
+      Constant.socialPostUrl(post['id']),
+    ].where((part) => part.isNotEmpty).join('\n\n');
     final box = context.findRenderObject() as RenderBox?;
     try {
       await Share.share(text.isEmpty ? communityText('Social Feed') : text,
@@ -1046,6 +1052,21 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> {
                   ? '${widget.profileAuthor?['name'] ?? ''}'
                   : communityText('Social Feed'),
               automaticallyImplyLeading: widget.showBackButton,
+              leading: widget.showMenuButton
+                  ? IconButton(
+                      tooltip: MaterialLocalizations.of(context)
+                          .openAppDrawerTooltip,
+                      onPressed: () {
+                        final scope = DashboardDrawerScope.maybeOf(context);
+                        if (scope != null) {
+                          scope.openDrawer();
+                        } else {
+                          Scaffold.maybeOf(context)?.openDrawer();
+                        }
+                      },
+                      icon: const Icon(Icons.menu),
+                    )
+                  : null,
               actions: [
                 if (!_isProfile && features['social_feed.search'] == '1')
                   IconButton(
@@ -1140,6 +1161,12 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> {
                     ]),
                     SliverList.builder(
                       itemCount: visiblePosts.length,
+                      findChildIndexCallback: (key) {
+                        if (key is! ValueKey<String>) return null;
+                        final index = visiblePosts.indexWhere(
+                            (post) => 'post-${post['id']}' == key.value);
+                        return index < 0 ? null : index;
+                      },
                       itemBuilder: (context, index) {
                         final post = visiblePosts[index];
                         return KeyedSubtree(
@@ -3863,7 +3890,7 @@ class _PostContentState extends State<_PostContent> {
                               body,
                               TextStyle(
                                   color: background.foreground,
-                                  fontSize: 22,
+                                  fontSize: 18,
                                   height: 1.35,
                                   fontWeight: FontWeight.w600),
                               mentionColor: background.foreground),
@@ -3872,7 +3899,7 @@ class _PostContentState extends State<_PostContent> {
                           textAlign: TextAlign.center,
                           style: TextStyle(
                               color: background.foreground,
-                              fontSize: 22,
+                              fontSize: 18,
                               height: 1.35,
                               fontWeight: FontWeight.w600))))
         else
@@ -3880,8 +3907,22 @@ class _PostContentState extends State<_PostContent> {
               padding: EdgeInsets.fromLTRB(
                   widget.inset, 0, widget.inset, media.isEmpty ? 0 : 4),
               child: communityNeedsRichText(body)
-                  ? SelectableText.rich(_span(body, Theme.of(context).textTheme.bodyLarge ?? const TextStyle(), mentionColor: context._communityColors.primary), textAlign: TextAlign.left)
-                  : SelectableText(body)),
+                  ? SelectableText.rich(
+                      _span(
+                        body,
+                        (Theme.of(context).textTheme.bodyLarge ??
+                                const TextStyle())
+                            .copyWith(fontSize: 14),
+                        mentionColor: context._communityColors.primary,
+                      ),
+                      textAlign: TextAlign.left,
+                    )
+                  : SelectableText(
+                      body,
+                      style: (Theme.of(context).textTheme.bodyLarge ??
+                              const TextStyle())
+                          .copyWith(fontSize: 14),
+                    )),
       if (media.length == 1)
         CommunityMedia(
             type: media.first['media_type'] as String,
@@ -4799,13 +4840,13 @@ class _SocialPostComposerState extends State<SocialPostComposer> {
           uploadedUrls.add(await _api.uploadFeedMedia(
             filePath: file.path!,
             fileName: file.name,
-            mimeType: _extensionMime(file.extension) ??
-                'application/octet-stream',
+            mimeType:
+                _extensionMime(file.extension) ?? 'application/octet-stream',
             mediaType: _type,
             onProgress: (progress) {
               if (mounted) {
-                setState(() => _uploadProgress =
-                    (index + progress) / _files.length);
+                setState(
+                    () => _uploadProgress = (index + progress) / _files.length);
               }
             },
           ));
@@ -5847,8 +5888,8 @@ class _SocialPostComposerState extends State<SocialPostComposer> {
                                         height: 18,
                                         child: CircularProgressIndicator(
                                             strokeWidth: 2,
-                                            color: colors
-                                                .onSecondaryContainer)),
+                                            color:
+                                                colors.onSecondaryContainer)),
                                     if (_uploadProgress != null) ...[
                                       const SizedBox(width: 8),
                                       Text(
@@ -5864,51 +5905,53 @@ class _SocialPostComposerState extends State<SocialPostComposer> {
                                       fontSize: 14,
                                       fontWeight: FontWeight.w800))))
                 ]),
-            body: Theme(
-                data: _composerTheme(context),
-                child: ListView(
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    padding: EdgeInsets.fromLTRB(12, 12, 12,
-                        24 + MediaQuery.viewInsetsOf(context).bottom),
-                    children: [
-                      if (_error != null) _errorCard(),
-                      _headerCard(name, avatar, primary),
-                      const SizedBox(height: 10),
-                      _textCard(primary),
-                      if (_type != 'text') ...[
-                        const SizedBox(height: 10),
-                        _mediaCard(primary),
-                      ],
-                      const SizedBox(height: 10),
-                      _composeActionsCard(primary),
-                      if (_showMore) ...[
-                        const SizedBox(height: 10),
-                        _moreCard(primary),
-                      ],
-                      if (_showAudience) ...[
-                        const SizedBox(height: 10),
-                        _audienceCard(primary),
-                      ],
-                      if (_pollEnabled) ...[
-                        const SizedBox(height: 10),
-                        _pollCard(primary),
-                      ],
-                      const SizedBox(height: 14),
-                      Row(children: [
-                        Expanded(
-                            child: OutlinedButton.icon(
-                                onPressed: _saving ? null : _saveDraft,
-                                icon: const Icon(Icons.save_outlined),
-                                label: Text(communityText('Save draft')))),
-                        const SizedBox(width: 10),
-                        Expanded(
-                            child: TextButton.icon(
-                                onPressed: _saving ? null : _closeComposer,
-                                icon: const Icon(Icons.close_rounded),
-                                label: Text(communityText('Discard'))))
-                      ])
-                    ]))));
+            body: SafeArea(
+                top: false,
+                child: Theme(
+                    data: _composerTheme(context),
+                    child: ListView(
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: EdgeInsets.fromLTRB(12, 12, 12,
+                            24 + MediaQuery.viewInsetsOf(context).bottom),
+                        children: [
+                          if (_error != null) _errorCard(),
+                          _headerCard(name, avatar, primary),
+                          const SizedBox(height: 10),
+                          _textCard(primary),
+                          if (_type != 'text') ...[
+                            const SizedBox(height: 10),
+                            _mediaCard(primary),
+                          ],
+                          const SizedBox(height: 10),
+                          _composeActionsCard(primary),
+                          if (_showMore) ...[
+                            const SizedBox(height: 10),
+                            _moreCard(primary),
+                          ],
+                          if (_showAudience) ...[
+                            const SizedBox(height: 10),
+                            _audienceCard(primary),
+                          ],
+                          if (_pollEnabled) ...[
+                            const SizedBox(height: 10),
+                            _pollCard(primary),
+                          ],
+                          const SizedBox(height: 14),
+                          Row(children: [
+                            Expanded(
+                                child: OutlinedButton.icon(
+                                    onPressed: _saving ? null : _saveDraft,
+                                    icon: const Icon(Icons.save_outlined),
+                                    label: Text(communityText('Save draft')))),
+                            const SizedBox(width: 10),
+                            Expanded(
+                                child: TextButton.icon(
+                                    onPressed: _saving ? null : _closeComposer,
+                                    icon: const Icon(Icons.close_rounded),
+                                    label: Text(communityText('Discard'))))
+                          ])
+                        ])))));
   }
 }
 
@@ -5924,7 +5967,7 @@ class _ExpandableCommentText extends StatefulWidget {
 }
 
 class _ExpandableCommentTextState extends State<_ExpandableCommentText> {
-  static const _style = TextStyle(fontSize: 16, height: 1.18);
+  static const _style = TextStyle(fontSize: 14, height: 1.25);
   static const _maxLines = 4;
   bool _expanded = false;
 

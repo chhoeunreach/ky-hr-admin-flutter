@@ -8,12 +8,14 @@ class ChatFileBubble extends StatelessWidget {
   final String fileUrl;
   final String fileName;
   final bool isIncoming;
+  final bool lightIncoming;
 
   const ChatFileBubble({
     super.key,
     required this.fileUrl,
     required this.fileName,
     required this.isIncoming,
+    this.lightIncoming = false,
   });
 
   @override
@@ -54,17 +56,21 @@ class ChatFileBubble extends StatelessWidget {
                     title.isEmpty ? 'File attachment' : title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppColors.white,
+                    style: TextStyle(
+                      color: isIncoming && lightIncoming
+                          ? const Color(0xFF17243A)
+                          : AppColors.white,
                       fontSize: 14,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
                   const SizedBox(height: 2),
-                  const Text(
+                  Text(
                     'Tap to open',
                     style: TextStyle(
-                      color: AppColors.white70,
+                      color: isIncoming && lightIncoming
+                          ? const Color(0xFF77849A)
+                          : AppColors.white70,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),

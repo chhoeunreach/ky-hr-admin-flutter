@@ -13,16 +13,15 @@ import 'package:cnattendance/utils/locationstatus.dart';
 import 'package:cnattendance/widget/attendance_selfie_camera.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
-import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import 'branch_route_model.dart';
 import 'branch_route_report.dart';
 import 'branch_route_storage.dart';
+import 'branch_route_tracker_service.dart';
 import 'daily_records_api.dart';
 import 'work_labels.dart';
 
@@ -87,7 +86,16 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
   @override
   void initState() {
     super.initState();
+    BranchRouteStorage.activeRouteNotifier.addListener(_refreshActiveRoute);
     _initData();
+  }
+
+  void _refreshActiveRoute() {
+    final latest = BranchRouteStorage.activeRouteNotifier.value;
+    if (!mounted || latest == null || latest.id != _activeRoute?.id) return;
+    if (latest.toJson() != _activeRoute?.toJson()) {
+      setState(() => _activeRoute = latest);
+    }
   }
 
   Future<void> _initData() async {
@@ -180,6 +188,7 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
     }
 
     final active = await BranchRouteStorage.getActiveRoute();
+    unawaited(BranchRouteStorage.syncPendingRoutes(widget.api));
     if (active != null && active.isProcessing) {
       if (mounted) {
         setState(() {
@@ -188,6 +197,11 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
         });
         _startTimer();
       }
+      unawaited(BranchRouteTrackerService.instance.start(
+        active.id,
+        requestPermissions: false,
+        api: widget.api,
+      ));
       return;
     }
 
@@ -228,8 +242,78 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
     });
   }
 
+  Future<bool> _ensureActiveRouteTracking() async {
+    final route = _activeRoute;
+    if (route == null) return false;
+    final active = await BranchRouteTrackerService.instance.start(
+      route.id,
+      requestPermissions: true,
+      api: widget.api,
+    );
+    if (!active && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'ការងារចេញក្រៅត្រូវការ GPS និង Location: Always / Allow all the time។ សូមបើកវា រួចសាកម្ដងទៀត។',
+          ),
+          duration: Duration(seconds: 6),
+        ),
+      );
+    }
+    return active;
+  }
+
+  Widget _routeTrackingStatus(EnterpriseTheme theme) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: BranchRouteTrackerService.instance.isTracking,
+      builder: (context, tracking, _) => Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(
+          color: tracking
+              ? AppColors.customFF059669.withValues(alpha: 0.1)
+              : Colors.orange.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: tracking
+                ? AppColors.customFF059669.withValues(alpha: 0.35)
+                : Colors.orange.withValues(alpha: 0.4),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              tracking ? Icons.my_location_rounded : Icons.location_off_rounded,
+              size: 17,
+              color: tracking ? AppColors.customFF059669 : Colors.orange,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                tracking
+                    ? 'កំពុងកត់ត្រាទីតាំងក្នុង background'
+                    : 'GPS tracking ផ្អាក។ សូមបើក Location: Always ដើម្បីបន្ត។',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: theme.text,
+                ),
+              ),
+            ),
+            if (!tracking)
+              TextButton(
+                onPressed: _ensureActiveRouteTracking,
+                child: const Text('បើក'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   void dispose() {
+    BranchRouteStorage.activeRouteNotifier.removeListener(_refreshActiveRoute);
     _tickerTimer?.cancel();
     _purposeController.dispose();
     super.dispose();
@@ -246,6 +330,19 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
     } catch (_) {
       if (!mounted) return;
       _fetchingGps = false;
+    }
+  }
+
+  Future<String?> _persistEvidenceImage(String sourcePath) async {
+    try {
+      return await BranchRouteStorage.persistEvidenceImage(sourcePath);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('មិនអាចរក្សាទុករូបភស្តុតាងបានទេ៖ $error')),
+        );
+      }
+      return null;
     }
   }
 
@@ -289,17 +386,13 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
 
     try {
       final picker = ImagePicker();
-      final picked = await picker.pickImage(
-        source: source,
-        maxWidth: 2048,
-        maxHeight: 2048,
-        imageQuality: 80,
-      );
+      final picked = await picker.pickImage(source: source);
       if (picked != null) {
-        final compressed = await _compressImage(picked.path);
+        final evidencePath = await _persistEvidenceImage(picked.path);
+        if (evidencePath == null) return;
         if (mounted) {
           setState(() {
-            _supportingPhotos.add(compressed);
+            _supportingPhotos.add(evidencePath);
           });
         }
       }
@@ -310,29 +403,6 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
         );
       }
     }
-  }
-
-  Future<String> _compressImage(String originalPath) async {
-    try {
-      final targetPath = p.join(
-        p.dirname(originalPath),
-        'branch_route_${DateTime.now().millisecondsSinceEpoch}.jpg',
-      );
-      final compressed = await FlutterImageCompress.compressAndGetFile(
-        originalPath,
-        targetPath,
-        minWidth: 1080,
-        minHeight: 1080,
-        quality: 80,
-        format: CompressFormat.jpeg,
-        autoCorrectionAngle: true,
-        keepExif: false,
-      );
-      if (compressed != null) {
-        return compressed.path;
-      }
-    } catch (_) {}
-    return originalPath;
   }
 
   Future<void> _pickSupportingFiles() async {
@@ -430,12 +500,31 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
       ),
     );
     if (file != null && mounted) {
-      setState(() => _startSelfiePath = file.path);
+      final evidencePath = await _persistEvidenceImage(file.path);
+      if (evidencePath != null && mounted) {
+        setState(() => _startSelfiePath = evidencePath);
+      }
     }
   }
 
   Future<void> _startMission() async {
     if (!_formKey.currentState!.validate()) return;
+
+    final locationReady =
+        await BranchRouteTrackerService.instance.requestRequiredPermissions();
+    if (!locationReady) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'សូមបើក GPS និងអនុញ្ញាត Location: Always / Allow all the time ដើម្បីចាប់ផ្ដើមការចេញក្រៅ។',
+            ),
+            duration: Duration(seconds: 6),
+          ),
+        );
+      }
+      return;
+    }
 
     String? selfiePath = _startSelfiePath;
     if (selfiePath == null) {
@@ -450,7 +539,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
         // User cancelled selfie camera
         return;
       }
-      selfiePath = file.path;
+      selfiePath = await _persistEvidenceImage(file.path);
+      if (selfiePath == null) return;
       if (mounted) {
         setState(() => _startSelfiePath = selfiePath);
       }
@@ -486,6 +576,19 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
     );
 
     await BranchRouteStorage.saveActiveRoute(route);
+    unawaited(
+      BranchRouteStorage.ensureTrackingEntry(route, widget.api).then<void>(
+        (_) {},
+        onError: (Object error, StackTrace stackTrace) {
+          debugPrint('Branch Route is queued for live sync: $error');
+        },
+      ),
+    );
+    unawaited(BranchRouteTrackerService.instance.start(
+      route.id,
+      requestPermissions: false,
+      api: widget.api,
+    ));
 
     if (mounted) {
       setState(() {
@@ -507,6 +610,7 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
 
   Future<void> _completeRoundTripReturn() async {
     if (_activeRoute == null) return;
+    if (!await _ensureActiveRouteTracking()) return;
 
     final f = await Navigator.of(context, rootNavigator: true).push<File>(
       MaterialPageRoute(
@@ -519,8 +623,9 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
       return;
     }
 
+    final endSelfie = await _persistEvidenceImage(f.path);
+    if (endSelfie == null) return;
     setState(() => _actionLoading = true);
-    final endSelfie = await _compressImage(f.path);
 
     double? endLat;
     double? endLng;
@@ -542,6 +647,7 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
     );
 
     await BranchRouteStorage.saveToHistory(completedRoute);
+    await BranchRouteTrackerService.instance.stop();
     await BranchRouteStorage.clearActiveRoute();
     BranchRouteStorage.syncRouteToServer(completedRoute, widget.api);
 
@@ -563,6 +669,7 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
 
   Future<void> _openArrivalSheet({bool isFinish = false}) async {
     if (_activeRoute == null) return;
+    if (!await _ensureActiveRouteTracking()) return;
 
     // Default to the first branch in _branchOptions that isn't the current branch
     String currentBranch = _branchOptions.firstWhere(
@@ -828,6 +935,7 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
     required double? cpLng,
     required bool isFinish,
   }) async {
+    if (!await _ensureActiveRouteTracking()) return;
     final finalBranchName = currentBranch == otherBranchOption
         ? customBranchCtrl.text.trim()
         : currentBranch;
@@ -853,7 +961,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
       // User cancelled selfie camera
       return;
     }
-    final selfie = await _compressImage(f.path);
+    final selfie = await _persistEvidenceImage(f.path);
+    if (selfie == null) return;
 
     final cp = RouteCheckpoint(
       id: const Uuid().v4(),
@@ -893,6 +1002,7 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
       );
 
       await BranchRouteStorage.saveToHistory(completedRoute);
+      await BranchRouteTrackerService.instance.stop();
       await BranchRouteStorage.clearActiveRoute();
       BranchRouteStorage.syncRouteToServer(completedRoute, widget.api);
 
@@ -934,6 +1044,7 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
 
   Future<void> _confirmDepartureFromCurrentBranch() async {
     if (_activeRoute == null) return;
+    if (!await _ensureActiveRouteTracking()) return;
 
     final currentBranch = _activeRoute!.currentBranchName;
     final notesCtrl = TextEditingController();
@@ -1081,6 +1192,7 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         ),
                         onPressed: () async {
+                          if (!await _ensureActiveRouteTracking()) return;
                           // Launch selfie camera for departure
                           final f = await Navigator.of(context, rootNavigator: true).push<File>(
                             MaterialPageRoute(
@@ -1092,7 +1204,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                             // User cancelled selfie camera
                             return;
                           }
-                          final selfie = await _compressImage(f.path);
+                          final selfie = await _persistEvidenceImage(f.path);
+                          if (selfie == null) return;
 
                           final cp = RouteCheckpoint(
                             id: const Uuid().v4(),
@@ -1134,6 +1247,7 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
 
   Future<void> _openCompleteSheet() async {
     if (_activeRoute == null) return;
+    if (!await _ensureActiveRouteTracking()) return;
 
     final bool alreadyArrived = _activeRoute!.isArrived;
     String finalBranch = _activeRoute!.currentBranchName;
@@ -1348,6 +1462,7 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                           ),
                           onPressed: () async {
+                            if (!await _ensureActiveRouteTracking()) return;
                             final resolvedFinalBranch = _activeRoute!.currentBranchName;
                             String? endSelfie;
                             if (_activeRoute!.checkpoints.isNotEmpty &&
@@ -1374,6 +1489,7 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                             );
 
                             await BranchRouteStorage.saveToHistory(completedRoute);
+                            await BranchRouteTrackerService.instance.stop();
                             await BranchRouteStorage.clearActiveRoute();
                             BranchRouteStorage.syncRouteToServer(completedRoute, widget.api);
 
@@ -1404,6 +1520,7 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                           ),
                           onPressed: () async {
+                            if (!await _ensureActiveRouteTracking()) return;
                             final resolvedFinalBranch = finalBranch == otherBranchOption
                                 ? customFinalBranchCtrl.text.trim()
                                 : finalBranch;
@@ -1425,7 +1542,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                               ),
                             );
                             if (f == null) return;
-                            final endSelfie = await _compressImage(f.path);
+                            final endSelfie = await _persistEvidenceImage(f.path);
+                            if (endSelfie == null) return;
 
                             final cp = RouteCheckpoint(
                               id: const Uuid().v4(),
@@ -1454,6 +1572,7 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                             );
 
                             await BranchRouteStorage.saveToHistory(completedRoute);
+                            await BranchRouteTrackerService.instance.stop();
                             await BranchRouteStorage.clearActiveRoute();
                             BranchRouteStorage.syncRouteToServer(completedRoute, widget.api);
 
@@ -2126,6 +2245,7 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       children: [
+        _routeTrackingStatus(theme),
         // Live Active Header Card
         Container(
           padding: const EdgeInsets.all(12),
@@ -2307,6 +2427,7 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       children: [
+        _routeTrackingStatus(theme),
         // Live Active Header Card
         Container(
           padding: const EdgeInsets.all(12),

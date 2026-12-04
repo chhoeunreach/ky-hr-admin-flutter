@@ -79,6 +79,31 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Share links from the social feed (https://…/p/{id}) open the
+                 app on that post instead of the browser. autoVerify makes
+                 Android check .well-known/assetlinks.json on the host. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="hr.kytech.info"
+                    android:pathPrefix="/p/" />
+                <data
+                    android:scheme="https"
+                    android:host="hr.rvstechsolution.com"
+                    android:pathPrefix="/p/" />
+            </intent-filter>
+            <!-- Custom scheme fallback for the landing page's "Open in App"
+                 button: reaches the installed app even before the https links
+                 have been verified by the OS. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="kneayerng" />
+            </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->

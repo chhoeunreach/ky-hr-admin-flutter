@@ -8,6 +8,8 @@ import 'package:workmanager/workmanager.dart';
 import 'attendance_sync_service.dart';
 import 'delivery_action_sync_service.dart';
 import 'image_service.dart';
+import '../features/daily_records/branch_route_storage.dart';
+import '../features/daily_records/daily_records_api.dart';
 
 const String kUploadTaskName = 'offline_image_upload_task';
 const String kPeriodicUploadTaskName = 'offline_image_upload_periodic_task';
@@ -33,6 +35,7 @@ void backgroundSyncCallbackDispatcher() {
       }
       await AttendanceSyncService().processPendingAttendance();
       await DeliveryActionSyncService().processPendingActions();
+      await BranchRouteStorage.syncPendingRoutes(DailyRecordsApi());
       await ImageService().processPendingUploads();
       return true;
     } catch (e, st) {

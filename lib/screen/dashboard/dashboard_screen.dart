@@ -7,6 +7,7 @@ import 'package:cnattendance/features/appearance/app_appearance_api.dart';
 import 'package:cnattendance/features/appearance/theme_modes_api.dart';
 import 'package:cnattendance/provider/dashboardprovider.dart';
 import 'package:cnattendance/provider/prefprovider.dart';
+import 'package:cnattendance/services/deep_link_service.dart';
 import 'package:cnattendance/screen/dashboard/homescreen.dart';
 import 'package:cnattendance/screen/dashboard/leavescreen.dart';
 import 'package:cnattendance/screen/dashboard/attendancescreen.dart';
@@ -83,6 +84,9 @@ class DashboardScreenState extends State<DashboardScreen>
       }
       _loadedUser = true;
       context.read<PrefProvider>().getUser();
+      // Session exists at this point, so any share link buffered during cold
+      // start can now open its post.
+      DeepLinkService.instance.markReady();
       unawaited(_refreshAppAppearance());
       unawaited(_refreshThemeModes());
       unawaited(context.read<DashboardProvider>().refreshMobileFeatures());
@@ -242,6 +246,7 @@ class DashboardScreenState extends State<DashboardScreen>
       if (hasSocialFeed)
         SocialFeedScreen(
             showBackButton: false,
+            showMenuButton: true,
             onImmersiveChanged: _handleSocialFeedImmersive),
       if (hasRepair)
         _selectedRailIndex == repairIndex
@@ -427,6 +432,7 @@ class DashboardScreenState extends State<DashboardScreen>
           LayoutItem.social,
           SocialFeedScreen(
             showBackButton: false,
+            showMenuButton: true,
             onImmersiveChanged: _handleSocialFeedImmersive,
           ),
           getItemConfig(
@@ -594,6 +600,11 @@ class DashboardScreenState extends State<DashboardScreen>
     final moreShowsMenuInProfile =
         activeTabIndex == tabIds.indexOf(LayoutItem.more) &&
             enterprise.layout.showMenuButton;
+    final pageShowsMenuInProfile =
+        (tabIds[activeTabIndex] == LayoutItem.attendance ||
+            tabIds[activeTabIndex] == LayoutItem.leave ||
+            tabIds[activeTabIndex] == LayoutItem.social) &&
+        enterprise.layout.showMenuButton;
 
     final visibleTabs = dashboard.mobileLayoutConfigured
         ? List<int>.generate(tabIds.length, (index) => index)
@@ -650,7 +661,8 @@ class DashboardScreenState extends State<DashboardScreen>
         if (!hideMenuButton &&
             enterprise.layout.showMenuButton &&
             !homeShowsMenuInProfile &&
-            !moreShowsMenuInProfile)
+            !moreShowsMenuInProfile &&
+            !pageShowsMenuInProfile)
           Positioned(
             top: 0,
             left: menuOnRight ? null : 12,

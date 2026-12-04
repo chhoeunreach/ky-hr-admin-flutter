@@ -30,6 +30,7 @@ class FakeVideoPlatform extends VideoPlayerPlatform {
   final plays = <int>[];
   final volumes = <int, double>{};
   final loopings = <int, bool>{};
+  final positions = <int, Duration>{};
   bool failHls = false;
   bool failAll = false;
   @override
@@ -88,11 +89,12 @@ class FakeVideoPlatform extends VideoPlayerPlatform {
   @override
   Future<void> seekTo(int playerId, Duration position) async {
     seeks.add(position);
+    positions[playerId] = position;
   }
 
   @override
   Future<Duration> getPosition(int playerId) async =>
-      const Duration(seconds: 12);
+      positions[playerId] ?? const Duration(seconds: 12);
   @override
   Widget buildViewWithOptions(VideoViewOptions options) =>
       const SizedBox.expand();
@@ -143,7 +145,8 @@ void main() {
         {bool allowFullscreen = false,
         bool useVideoCache = false,
         double width = 300,
-        String playbackUrl =
+        String url = 'https://example.test/storage/community/clip.mp4',
+        String? playbackUrl =
             'https://example.test/storage/video-streams/abc/master.m3u8'}) async {
       await tester.pumpWidget(MaterialApp(
           home: Scaffold(
@@ -153,27 +156,130 @@ void main() {
                       type: 'video',
                       allowFullscreen: allowFullscreen,
                       useVideoCache: useVideoCache,
-                      url: 'https://example.test/storage/community/clip.mp4',
+                      url: url,
                       playbackUrl: playbackUrl)))));
       for (var i = 0; i < 5; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
     }
 
-    testWidgets('video controls show the offline download status and actions',
+    testWidgets('preloads a hidden neighbor and resumes the same feed player',
+        (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      const connectivity =
+          MethodChannel('dev.fluttercommunity.plus/connectivity');
+      const networkChanges =
+          EventChannel('dev.fluttercommunity.plus/connectivity_status');
+      MockStreamHandlerEventSink? networkEvents;
+      messenger.setMockMethodCallHandler(connectivity, (_) async => ['wifi']);
+      messenger.setMockStreamHandler(
+        networkChanges,
+        MockStreamHandler.inline(onListen: (_, events) {
+          networkEvents = events;
+        }),
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(connectivity, null));
+
+      const first = ValueKey('first-video');
+      const second = ValueKey('second-video');
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 320,
+              height: 200,
+              child: CustomScrollView(
+                controller: scroll,
+                cacheExtent: 600,
+                slivers: [
+                  SliverList.list(children: const [
+                    CommunityMedia(
+                        key: first,
+                        type: 'video',
+                        autoPlay: true,
+                        useVideoCache: false,
+                        feedPosition: 0,
+                        url:
+                            'https://example.test/storage/community/first.mp4'),
+                    SizedBox(height: 24),
+                    CommunityMedia(
+                        key: second,
+                        type: 'video',
+                        autoPlay: true,
+                        useVideoCache: false,
+                        feedPosition: 1,
+                        url:
+                            'https://example.test/storage/community/second.mp4'),
+                    SizedBox(height: 600),
+                  ]),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump();
+
+      expect(platform.sources.map((source) => source.uri), [
+        'https://example.test/storage/community/first.mp4',
+        'https://example.test/storage/community/second.mp4',
+      ]);
+      expect(platform.plays, [0]);
+      final player = find.descendant(
+          of: find.byKey(first), matching: find.byType(VideoPlayer));
+      final original = tester.widget<VideoPlayer>(player).controller;
+      const resume = Duration(seconds: 24);
+      await original.seekTo(resume);
+
+      scroll.jumpTo(420);
+      await tester.pump();
+      await tester.pump();
+      expect(original.value.isPlaying, isFalse);
+      scroll.jumpTo(0);
+      await tester.pump();
+      await tester.pump();
+      expect(tester.widget<VideoPlayer>(player).controller, same(original));
+      expect(original.value.position, resume);
+      expect(original.value.isPlaying, isTrue);
+      expect(platform.sources, hasLength(2));
+
+      scroll.jumpTo(420);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 4));
+      scroll.jumpTo(0);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump();
+      final restored = tester.widget<VideoPlayer>(player).controller;
+      expect(restored, isNot(same(original)));
+      expect(restored.value.position, resume);
+
+      await tester.pumpWidget(const SizedBox());
+      networkEvents?.success(['mobile']);
+      await tester.pump();
+      messenger.setMockStreamHandler(networkChanges, null);
+    });
+
+    testWidgets('a video without HLS shows the offline controls and percentage',
         (tester) async {
       final cache = CommunityVideoCache.instance;
       final previousStatuses = cache.offlineProgress.value;
       addTearDown(() => cache.offlineProgress.value = previousStatuses);
       const offlineUrl =
-          'https://example.test/storage/video-streams/offline-controls/master.m3u8';
+          'https://example.test/storage/community/offline-controls.mp4';
       final id = cache.videoId(Uri.parse(offlineUrl));
       cache.offlineProgress.value = {...previousStatuses}..remove(id);
       await open(tester,
           allowFullscreen: true,
           useVideoCache: true,
           width: 150,
-          playbackUrl: offlineUrl);
+          url: offlineUrl,
+          playbackUrl: null);
       await tester.pump(const Duration(seconds: 2));
 
       TextButton button(String label) =>
@@ -185,8 +291,15 @@ void main() {
       expect(button('Download offline').onPressed, isNotNull);
       cache.offlineProgress.value = {
         ...previousStatuses,
+        id: const OfflineVideoProgress(waitingForWifi: true),
+      };
+      await tester.pump();
+      expect(button('Waiting for Wi-Fi').onPressed, isNotNull);
+
+      cache.offlineProgress.value = {
+        ...previousStatuses,
         id: const OfflineVideoProgress(
-            downloading: true, completedSegments: 2, totalSegments: 5),
+            downloading: true, completedBytes: 2048, totalBytes: 5120),
       };
       await tester.pump();
       expect(button('Downloading 40%').onPressed, isNull);
@@ -205,6 +318,16 @@ void main() {
           messenger.setMockMethodCallHandler(SystemChannels.platform, null));
       await tester.tap(find.byTooltip('Play full screen'));
       await tester.pumpAndSettle();
+      cache.offlineProgress.value = {
+        ...previousStatuses,
+        id: const OfflineVideoProgress(
+            downloading: true, completedBytes: 3072, totalBytes: 5120),
+      };
+      await tester.pump(const Duration(seconds: 4));
+      expect(find.byTooltip('Close'), findsNothing);
+      expect(button('Downloading 60%').onPressed, isNull);
+      await tester.tapAt(tester.getCenter(find.byType(InteractiveViewer)));
+      await tester.pump();
       cache.offlineProgress.value = {
         ...previousStatuses,
         id: const OfflineVideoProgress(ready: true),
@@ -385,7 +508,8 @@ void main() {
             {
               'id': 7,
               'media_type': 'video',
-              'media_url': 'https://example.test/storage/stories/story.mp4',
+              'media_url':
+                  'https://example.test/storage/stories/story.mp4?test=1',
               'playback_url':
                   'https://example.test/storage/video-streams/story/master.m3u8?test=1',
               'thumbnail_url':
@@ -443,7 +567,8 @@ void main() {
             {
               'id': 7,
               'media_type': 'video',
-              'media_url': 'https://example.test/storage/stories/story.mp4',
+              'media_url':
+                  'https://example.test/storage/stories/story.mp4?test=1',
               'playback_url':
                   'https://example.test/storage/video-streams/story/master.m3u8?test=1',
               'duration_seconds': 30,

@@ -18,12 +18,6 @@ import 'package:cnattendance/widgets/app_cached_image.dart';
 class ChatScreen extends StatelessWidget {
   const ChatScreen({super.key});
 
-  static const Color _pageBackground = AppColors.customFF06142F;
-  static const Color _headerBackground = AppColors.customFF06142F;
-  static const Color _sentBubble = AppColors.customFF1689F9;
-  static const Color _receivedBubble = AppColors.customFF13264D;
-  static const Color _accentPurple = AppColors.customFFA66BFF;
-
   bool _hasValidNetworkImage(String url) {
     final uri = Uri.tryParse(url.trim());
     return uri != null &&
@@ -31,19 +25,20 @@ class ChatScreen extends StatelessWidget {
         uri.host.isNotEmpty;
   }
 
-  Widget _buildAvatar(String imageUrl, {double size = 36}) {
+  Widget _buildAvatar(String imageUrl,
+      {double size = 36, required _PersonalChatPalette colors}) {
     if (!_hasValidNetworkImage(imageUrl)) {
       return Container(
         width: size,
         height: size,
-        decoration: const BoxDecoration(
-          color: AppColors.customFF1A2B52,
+        decoration: BoxDecoration(
+          color: colors.dateChip,
           shape: BoxShape.circle,
         ),
         child: Icon(
           Icons.person,
           size: size * .55,
-          color: AppColors.white70,
+          color: colors.muted,
         ),
       );
     }
@@ -57,29 +52,49 @@ class ChatScreen extends StatelessWidget {
         errorWidget: Container(
           width: size,
           height: size,
-          decoration: const BoxDecoration(
-            color: AppColors.customFF1A2B52,
+        decoration: BoxDecoration(
+            color: colors.dateChip,
             shape: BoxShape.circle,
           ),
           child: Icon(
             Icons.person,
             size: size * .55,
-            color: AppColors.white70,
+            color: colors.muted,
           ),
         ),
       ),
     );
   }
 
-  PreferredSizeWidget _buildHeader(ChatController model) {
+  PreferredSizeWidget _buildHeader(
+      ChatController model, _PersonalChatPalette colors) {
     return AppBar(
       elevation: 0,
       scrolledUnderElevation: 0,
-      backgroundColor: _headerBackground,
+      backgroundColor: colors.surface,
       shadowColor: Colors.transparent,
-      foregroundColor: AppColors.white,
+      foregroundColor: colors.ink,
       titleSpacing: 2,
-      leadingWidth: 46,
+      automaticallyImplyLeading: false,
+      leadingWidth: 56,
+      leading: Padding(
+        padding: const EdgeInsets.only(left: 8, top: 6, bottom: 6),
+        child: IconButton(
+          tooltip: 'Back',
+          onPressed: () => Get.back(),
+          style: IconButton.styleFrom(
+            backgroundColor: colors.isDark
+                ? const Color(0xFF24344A)
+                : const Color(0xFFEAF0F7),
+            foregroundColor: colors.ink,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: colors.border),
+            ),
+          ),
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 17),
+        ),
+      ),
       title: Obx(
         () => InkWell(
           borderRadius: BorderRadius.circular(22),
@@ -89,7 +104,7 @@ class ChatScreen extends StatelessWidget {
               Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  _buildAvatar(model.hostImage, size: 38),
+                  _buildAvatar(model.hostImage, size: 38, colors: colors),
                   Positioned(
                     right: -1,
                     bottom: -1,
@@ -99,7 +114,7 @@ class ChatScreen extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: AppColors.customFF31C65B,
                         shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.white, width: 2),
+                        border: Border.all(color: colors.surface, width: 2),
                       ),
                     ),
                   ),
@@ -115,16 +130,16 @@ class ChatScreen extends StatelessWidget {
                       model.host.value,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: AppColors.white,
+                      style: TextStyle(
+                        color: colors.ink,
                         fontSize: 17,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                     Text(
                       translate('chat_screen.active_now'),
-                      style: const TextStyle(
-                        color: AppColors.white70,
+                      style: TextStyle(
+                        color: colors.muted,
                         fontSize: 13,
                         height: 1.1,
                       ),
@@ -139,17 +154,17 @@ class ChatScreen extends StatelessWidget {
       actions: [
         _HeaderActionButton(
           icon: Icons.wallpaper_rounded,
-          iconColor: _accentPurple,
+          iconColor: colors.accent,
           onPressed: () => _showBackgroundOptions(model),
         ),
         _HeaderActionButton(
           icon: Icons.call_rounded,
-          iconColor: _accentPurple,
+          iconColor: colors.accent,
           onPressed: () {},
         ),
         _HeaderActionButton(
           icon: Icons.videocam_rounded,
-          iconColor: _accentPurple,
+          iconColor: colors.accent,
           onPressed: () {},
         ),
         const SizedBox(width: 6),
@@ -166,14 +181,16 @@ class ChatScreen extends StatelessWidget {
         ));
   }
 
-  Widget _buildDateSeparator(DateTime dateTime) {
+  Widget _buildDateSeparator(
+      DateTime dateTime, _PersonalChatPalette colors) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 18),
       child: Center(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
-            color: AppColors.customFF102246,
+            color: colors.dateChip,
+            border: Border.all(color: colors.border),
             borderRadius: BorderRadius.circular(16),
             boxShadow: const [
               BoxShadow(
@@ -186,8 +203,8 @@ class ChatScreen extends StatelessWidget {
           child: Text(
             DateFormat("MMM d 'AT' h:mm a").format(dateTime).toUpperCase(),
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: AppColors.white70,
+            style: TextStyle(
+              color: colors.muted,
               fontSize: 11,
               fontWeight: FontWeight.w700,
             ),
@@ -226,13 +243,14 @@ class ChatScreen extends StatelessWidget {
     required BuildContext context,
     required Chat message,
     required bool isIncoming,
+    required _PersonalChatPalette colors,
   }) {
     final type = message.type;
     final mediaUrl = message.mediaUrl;
     final isImage = type == "image" && mediaUrl.trim().isNotEmpty;
     final isRichBubble =
         isImage || type == "voice" || type == "location" || type == "file";
-    final bubbleColor = isIncoming ? _receivedBubble : _sentBubble;
+    final bubbleColor = isIncoming ? colors.receivedBubble : colors.sentBubble;
 
     return Align(
       alignment: isIncoming ? Alignment.centerLeft : Alignment.centerRight,
@@ -257,17 +275,18 @@ class ChatScreen extends StatelessWidget {
             ),
             boxShadow: isImage
                 ? null
-                : const [
+                : [
                     BoxShadow(
-                      color: AppColors.custom33000000,
+                      color: colors.shadow,
                       blurRadius: 18,
-                      offset: Offset(0, 8),
+                      offset: const Offset(0, 8),
                     ),
                   ],
           ),
           child: _buildMessageContent(
             message: message,
             isIncoming: isIncoming,
+            colors: colors,
           ),
         ),
       ),
@@ -277,14 +296,15 @@ class ChatScreen extends StatelessWidget {
   Widget _buildMessageContent({
     required Chat message,
     required bool isIncoming,
+    required _PersonalChatPalette colors,
   }) {
     final type = message.type;
     final mediaUrl = message.mediaUrl;
     if (message.isDeleted) {
-      return const Text(
+      return Text(
         'Message deleted',
         style: TextStyle(
-          color: AppColors.white54,
+          color: colors.muted,
           fontSize: 15,
           fontStyle: FontStyle.italic,
         ),
@@ -330,19 +350,22 @@ class ChatScreen extends StatelessWidget {
       children: [
         Text(
           message.message,
-          style: const TextStyle(
-            color: AppColors.white,
+          style: TextStyle(
+            color: isIncoming ? colors.incomingInk : colors.outgoingInk,
             fontSize: 16,
             height: 1.28,
             fontWeight: FontWeight.w500,
           ),
         ),
         if (message.isEdited)
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(top: 3),
             child: Text(
               'Edited',
-              style: TextStyle(color: AppColors.white54, fontSize: 11),
+              style: TextStyle(
+                color: isIncoming ? colors.muted : colors.outgoingInk.withValues(alpha: .72),
+                fontSize: 11,
+              ),
             ),
           ),
       ],
@@ -405,7 +428,8 @@ class ChatScreen extends StatelessWidget {
   }
 
   Widget _buildMessageRow(
-      BuildContext context, ChatController model, int index) {
+      BuildContext context, ChatController model, int index,
+      _PersonalChatPalette colors) {
     final message = model.chatList[index];
     final isIncoming = message.sender == model.hostUsername;
     var showDate = index == 0;
@@ -427,7 +451,7 @@ class ChatScreen extends StatelessWidget {
 
     return Column(
       children: [
-        if (showDate) _buildDateSeparator(message.dateTime),
+        if (showDate) _buildDateSeparator(message.dateTime, colors),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           child: Row(
@@ -436,7 +460,7 @@ class ChatScreen extends StatelessWidget {
                 isIncoming ? MainAxisAlignment.start : MainAxisAlignment.end,
             children: [
               if (isIncoming) ...[
-                _buildAvatar(model.hostImage, size: 28),
+                _buildAvatar(model.hostImage, size: 28, colors: colors),
                 const SizedBox(width: 6),
               ],
               Flexible(
@@ -446,6 +470,7 @@ class ChatScreen extends StatelessWidget {
                     context: context,
                     message: message,
                     isIncoming: isIncoming,
+                    colors: colors,
                   ),
                 ),
               ),
@@ -461,22 +486,23 @@ class ChatScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final model = Get.put(ChatController());
+    final colors = _PersonalChatPalette.of(context);
     return Scaffold(
-      backgroundColor: _pageBackground,
-      appBar: _buildHeader(model),
+      backgroundColor: colors.canvas,
+      appBar: _buildHeader(model, colors),
       body: Column(
         children: [
           Expanded(
             child: Obx(
-              () => DecoratedBox(
-                decoration:
-                    _chatBackgroundDecoration(model.backgroundPath.value),
+              () => _PersonalChatBackground(
+                path: model.backgroundPath.value,
+                colors: colors,
                 child: ListView.builder(
-                  controller: model.scrollController,
-                  padding: const EdgeInsets.only(top: 10, bottom: 12),
-                  itemCount: model.chatList.length,
-                  itemBuilder: (context, index) =>
-                      _buildMessageRow(context, model, index),
+                    controller: model.scrollController,
+                    padding: const EdgeInsets.only(top: 10, bottom: 12),
+                    itemCount: model.chatList.length,
+                    itemBuilder: (context, index) =>
+                        _buildMessageRow(context, model, index, colors),
                 ),
               ),
             ),
@@ -488,30 +514,169 @@ class ChatScreen extends StatelessWidget {
   }
 }
 
-BoxDecoration _chatBackgroundDecoration(String path) {
-  if (path.trim().isNotEmpty && File(path).existsSync()) {
-    return BoxDecoration(
-      image: DecorationImage(
-        image: FileImage(File(path)),
-        fit: BoxFit.cover,
-        colorFilter: const ColorFilter.mode(
-          AppColors.customAA06142F,
-          BlendMode.darken,
-        ),
-      ),
+class _PersonalChatPalette {
+  final bool isDark;
+  final Color canvas;
+  final Color surface;
+  final Color ink;
+  final Color muted;
+  final Color accent;
+  final Color sentBubble;
+  final Color receivedBubble;
+  final Color outgoingInk;
+  final Color incomingInk;
+  final Color dateChip;
+  final Color border;
+  final Color shadow;
+  final Color cloud;
+
+  const _PersonalChatPalette({
+    required this.isDark,
+    required this.canvas,
+    required this.surface,
+    required this.ink,
+    required this.muted,
+    required this.accent,
+    required this.sentBubble,
+    required this.receivedBubble,
+    required this.outgoingInk,
+    required this.incomingInk,
+    required this.dateChip,
+    required this.border,
+    required this.shadow,
+    required this.cloud,
+  });
+
+  factory _PersonalChatPalette.of(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return dark
+        ? const _PersonalChatPalette(
+            isDark: true,
+            canvas: Color(0xFF101A2A),
+            surface: Color(0xFF172438),
+            ink: Color(0xFFEAF0F8),
+            muted: Color(0xFFA9B6C8),
+            accent: Color(0xFF8AB4F8),
+            sentBubble: Color(0xFF245B9E),
+            receivedBubble: Color(0xFF202F43),
+            outgoingInk: Color(0xFFFFFFFF),
+            incomingInk: Color(0xFFEAF0F8),
+            dateChip: Color(0xFF24344A),
+            border: Color(0xFF304158),
+            shadow: Color(0x44000000),
+            cloud: Color(0xFF33445C),
+          )
+        : const _PersonalChatPalette(
+            isDark: false,
+            canvas: Color(0xFFF3F6FB),
+            surface: Color(0xFFFFFFFF),
+            ink: Color(0xFF17243A),
+            muted: Color(0xFF68778D),
+            accent: Color(0xFF1677D2),
+            sentBubble: Color(0xFF1769AA),
+            receivedBubble: Color(0xFFFFFFFF),
+            outgoingInk: Color(0xFFFFFFFF),
+            incomingInk: Color(0xFF1B293D),
+            dateChip: Color(0xFFE8EEF6),
+            border: Color(0xFFDDE5EF),
+            shadow: Color(0x160D2746),
+            cloud: Color(0xFFDCE8F5),
+          );
+  }
+}
+
+class _PersonalChatBackground extends StatelessWidget {
+  final String path;
+  final _PersonalChatPalette colors;
+  final Widget child;
+
+  const _PersonalChatBackground({
+    required this.path,
+    required this.colors,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final hasPhoto = path.trim().isNotEmpty && File(path).existsSync();
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (hasPhoto)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              image: DecorationImage(
+                image: FileImage(File(path)),
+                fit: BoxFit.cover,
+                colorFilter: ColorFilter.mode(
+                  colors.isDark
+                      ? const Color(0xA6101A2A)
+                      : const Color(0xBFF3F6FB),
+                  BlendMode.srcOver,
+                ),
+              ),
+            ),
+          )
+        else
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: colors.isDark
+                    ? const [
+                        Color(0xFF111D2E),
+                        Color(0xFF172438),
+                        Color(0xFF101A2A),
+                      ]
+                    : const [
+                        Color(0xFFEDF3FA),
+                        Color(0xFFF8FAFD),
+                        Color(0xFFE8EFF7),
+                      ],
+              ),
+            ),
+          ),
+        if (!hasPhoto)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(painter: _CloudPatternPainter(colors.cloud)),
+            ),
+          ),
+        child,
+      ],
     );
   }
-  return const BoxDecoration(
-    gradient: LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [
-        AppColors.customFF06142F,
-        AppColors.customFF071B3B,
-        AppColors.customFF051026,
-      ],
-    ),
-  );
+}
+
+class _CloudPatternPainter extends CustomPainter {
+  final Color color;
+  const _CloudPatternPainter(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color.withValues(alpha: .28);
+    for (var row = 0; row < 6; row++) {
+      final y = row * 170.0 + 55;
+      for (var col = 0; col < 3; col++) {
+        final x = col * 160.0 + (row.isEven ? 25 : 95);
+        canvas.drawCircle(Offset(x, y), 34, paint);
+        canvas.drawCircle(Offset(x + 31, y - 12), 43, paint);
+        canvas.drawCircle(Offset(x + 67, y + 2), 30, paint);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(x - 1, y - 5, 70, 36),
+            const Radius.circular(18),
+          ),
+          paint,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CloudPatternPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 class _ChatActionSheet extends StatelessWidget {
@@ -523,8 +688,9 @@ class _ChatActionSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     return SafeArea(
       child: Container(
-        decoration: const BoxDecoration(
-          color: AppColors.customFF0D1F41,
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surface,
+          border: Border(top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant)),
           borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
         ),
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
@@ -549,7 +715,8 @@ class _ChatActionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = isDestructive ? AppColors.customFFFF6B6B : AppColors.white;
+    final scheme = Theme.of(context).colorScheme;
+    final color = isDestructive ? scheme.error : scheme.onSurface;
     return ListTile(
       leading: Icon(icon, color: color),
       title: Text(label, style: TextStyle(color: color)),
@@ -579,7 +746,9 @@ class _HeaderActionButton extends StatelessWidget {
         width: 34,
         height: 34,
         decoration: BoxDecoration(
-          color: AppColors.customFF20183E,
+          color: Theme.of(context).brightness == Brightness.dark
+              ? const Color(0xFF24344A)
+              : const Color(0xFFEAF0F7),
           borderRadius: BorderRadius.circular(17),
         ),
         child: Icon(icon, color: iconColor, size: 22),

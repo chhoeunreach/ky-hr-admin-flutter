@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:cnattendance/core/ky_security/ky_http.dart';
 import 'package:cnattendance/data/source/datastore/preferences.dart';
 import 'package:cnattendance/utils/constant.dart';
 import 'package:flutter/foundation.dart';
@@ -11,6 +13,7 @@ class ChatVoiceBubble extends StatefulWidget {
   final String mediaUrl;
   final String mediaPath;
   final bool isIncoming;
+  final bool lightIncoming;
   final int? durationSeconds;
 
   const ChatVoiceBubble({
@@ -18,6 +21,7 @@ class ChatVoiceBubble extends StatefulWidget {
     required this.mediaUrl,
     this.mediaPath = '',
     required this.isIncoming,
+    this.lightIncoming = false,
     this.durationSeconds,
   });
 
@@ -117,11 +121,31 @@ class _ChatVoiceBubbleState extends State<ChatVoiceBubble> {
           _isLoading = true;
         });
       }
-      final playbackUrl = await _playbackUrl(widget.mediaUrl, widget.mediaPath);
-      debugPrint('[VOICE_PLAYBACK] url=$playbackUrl');
+      final playbackUrls =
+          await _playbackUrls(widget.mediaUrl, widget.mediaPath);
+      if (playbackUrls.isEmpty) {
+        throw const FormatException('Voice message URL is empty');
+      }
+      late final ({Uint8List bytes, String? mimeType}) audio;
+      Object? lastDownloadError;
+      var downloaded = false;
+      for (final playbackUrl in playbackUrls) {
+        try {
+          audio = await _downloadAudio(playbackUrl);
+          downloaded = true;
+          break;
+        } catch (error) {
+          lastDownloadError = error;
+          debugPrint('[VOICE_PLAYBACK] source failed: $error');
+        }
+      }
+      if (!downloaded) {
+        throw lastDownloadError ??
+            const FormatException('Voice media could not be downloaded');
+      }
       await _audioPlayer
           .play(
-            UrlSource(playbackUrl),
+            BytesSource(audio.bytes, mimeType: audio.mimeType),
             ctx: _voiceAudioContext,
             mode: PlayerMode.mediaPlayer,
           )
@@ -148,13 +172,76 @@ class _ChatVoiceBubbleState extends State<ChatVoiceBubble> {
     }
   }
 
+  Future<({Uint8List bytes, String? mimeType})> _downloadAudio(
+      String url) async {
+    final uri = Uri.parse(url);
+    final appUri = Uri.tryParse((await Preferences().getAppUrl()).trim());
+    final token = await Preferences().getToken();
+    final response = await KyHttp.get(
+      uri,
+      headers: {
+        'Accept': 'audio/*, application/octet-stream;q=0.9, */*;q=0.8',
+        if (token.trim().isNotEmpty &&
+            appUri != null &&
+            appUri.scheme == uri.scheme &&
+            appUri.host == uri.host &&
+            appUri.port == uri.port)
+          'Authorization': 'Bearer $token',
+      },
+      timeout: const Duration(seconds: 30),
+    );
+    if (response.statusCode != HttpStatus.ok &&
+        response.statusCode != HttpStatus.partialContent) {
+      throw HttpException(
+        'Voice download failed with HTTP ${response.statusCode}',
+        uri: uri,
+      );
+    }
+    if (response.bodyBytes.isEmpty) {
+      throw const FormatException('Voice message is empty');
+    }
+
+    final responseMime =
+        response.headers['content-type']?.split(';').first.trim().toLowerCase();
+    if (responseMime != null &&
+        (responseMime == 'text/html' ||
+            responseMime == 'application/json' ||
+            responseMime.startsWith('text/'))) {
+      throw FormatException(
+        'Voice URL returned a non-audio response ($responseMime)',
+      );
+    }
+
+    final extension = uri.path.toLowerCase().split('.').last;
+    final mimeType =
+        responseMime == null || responseMime == 'application/octet-stream'
+            ? switch (extension) {
+                'm4a' || 'mp4' => 'audio/mp4',
+                'mp3' => 'audio/mpeg',
+                'wav' => 'audio/wav',
+                'aac' => 'audio/aac',
+                'ogg' || 'oga' => 'audio/ogg',
+                'webm' => 'audio/webm',
+                _ => null,
+              }
+            : responseMime;
+    return (bytes: response.bodyBytes, mimeType: mimeType);
+  }
+
   @override
   Widget build(BuildContext context) {
-    const foreground = AppColors.white;
-    const secondary = AppColors.white;
+    final foreground = widget.isIncoming && widget.lightIncoming
+        ? const Color(0xFF60718A)
+        : AppColors.white;
+    final secondary = widget.isIncoming && widget.lightIncoming
+        ? const Color(0xFF77849A)
+        : AppColors.white;
     final playBackground =
         widget.isIncoming ? AppColors.customFF1684F8 : AppColors.custom26000000;
     const playForeground = AppColors.white;
+    final activeColor = widget.isIncoming && widget.lightIncoming
+        ? const Color(0xFF1677D2)
+        : AppColors.white;
     final progress = _playbackProgress();
 
     return ConstrainedBox(
@@ -195,7 +282,7 @@ class _ChatVoiceBubbleState extends State<ChatVoiceBubble> {
               height: 30,
               child: _Waveform(
                 baseColor: foreground,
-                activeColor: AppColors.white,
+                activeColor: activeColor,
                 isPlaying: _isPlaying,
                 progress: progress,
               ),
@@ -247,30 +334,45 @@ class _ChatVoiceBubbleState extends State<ChatVoiceBubble> {
     return '$minutes:${seconds.toString().padLeft(2, '0')}';
   }
 
-  Future<String> _playbackUrl(String value, String mediaPath) async {
+  Future<List<String>> _playbackUrls(String value, String mediaPath) async {
     final url = value.trim();
     final path = mediaPath.trim();
     final resolvedFromPath = await _resolveUrlFromMediaPath(path);
-    final resolvedUrl = resolvedFromPath.isNotEmpty
-        ? resolvedFromPath
-        : await _repairAudioUrl(url);
-
-    if (resolvedUrl.trim().isEmpty) {
-      throw const FormatException('Voice message URL is empty');
+    final originalUrl = await _resolveOriginalUrl(url);
+    final resolvedFromUrl = await _repairAudioUrl(url);
+    final candidates = <String>[
+      // Try the server-provided URL unchanged first. Some backends expose
+      // voice files through a route whose path resembles a storage path; URL
+      // rewriting those routes can turn a working link into a 404.
+      if (originalUrl.isNotEmpty) originalUrl,
+      if (resolvedFromUrl.isNotEmpty) resolvedFromUrl,
+      if (resolvedFromPath.isNotEmpty) resolvedFromPath,
+    ];
+    final uniqueCandidates = candidates.toSet().toList();
+    for (final candidate in uniqueCandidates) {
+      final uri = Uri.tryParse(candidate);
+      if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
+        throw FormatException('Voice message URL is invalid: $candidate');
+      }
+      if (defaultTargetPlatform == TargetPlatform.iOS &&
+          uri.scheme == 'http') {
+        throw const FormatException(
+          'iOS blocked insecure voice URL. Please use HTTPS media URLs.',
+        );
+      }
     }
+    return uniqueCandidates.map(Uri.encodeFull).toList();
+  }
 
-    final uri = Uri.tryParse(resolvedUrl);
-    if (uri == null || !uri.hasScheme) {
-      throw FormatException('Voice message URL is invalid: $resolvedUrl');
-    }
+  Future<String> _resolveOriginalUrl(String value) async {
+    if (value.trim().isEmpty) return '';
+    final parsed = Uri.tryParse(value.trim());
+    if (parsed == null) return '';
+    if (parsed.hasScheme && parsed.host.isNotEmpty) return parsed.toString();
 
-    if (defaultTargetPlatform == TargetPlatform.iOS && uri.scheme == 'http') {
-      throw const FormatException(
-        'iOS blocked insecure voice URL. Please use HTTPS media URLs.',
-      );
-    }
-
-    return Uri.encodeFull(resolvedUrl);
+    final appUri = Uri.tryParse((await Preferences().getAppUrl()).trim());
+    if (appUri == null || !appUri.hasScheme || appUri.host.isEmpty) return '';
+    return appUri.resolve(value.trim()).toString();
   }
 
   Future<String> _repairAudioUrl(String value) async {
@@ -279,19 +381,20 @@ class _ChatVoiceBubbleState extends State<ChatVoiceBubble> {
       return '';
     }
 
-    final uri = Uri.tryParse(url);
-    if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
-      return '';
-    }
+    final appUrl = (await Preferences().getAppUrl()).trim();
+    final appUri = Uri.tryParse(appUrl);
+    if (appUri == null || !appUri.hasScheme || appUri.host.isEmpty) return '';
+    final parsed = Uri.tryParse(url);
+    if (parsed == null) return '';
+    final uri = parsed.hasScheme ? parsed : appUri.resolve(url);
+    if (!uri.hasScheme || uri.host.isEmpty) return '';
 
     final path = uri.path.trim().toLowerCase();
     if (path.isEmpty || path == '/' || path.endsWith('.html')) {
       return '';
     }
 
-    final appUrl = (await Preferences().getAppUrl()).trim();
-    final appUri = Uri.tryParse(appUrl);
-    if (appUri == null || appUri.host != uri.host) {
+    if (appUri.host != uri.host) {
       return url;
     }
 
@@ -345,6 +448,15 @@ class _ChatVoiceBubbleState extends State<ChatVoiceBubble> {
     }
     if (message.contains('TimeoutException')) {
       return 'Voice message took too long to load.';
+    }
+    if (message.contains('HTTP 401') || message.contains('HTTP 403')) {
+      return 'You do not have permission to play this voice message.';
+    }
+    if (message.contains('HTTP 404')) {
+      return 'This voice message is no longer available.';
+    }
+    if (error is FormatException && message.contains('non-audio response')) {
+      return 'The voice message link did not return an audio file.';
     }
     return 'Unable to play this voice message.';
   }

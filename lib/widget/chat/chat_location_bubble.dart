@@ -6,20 +6,26 @@ class ChatLocationBubble extends StatelessWidget {
   final double latitude;
   final double longitude;
   final bool isIncoming;
+  final bool lightIncoming;
 
   const ChatLocationBubble({
     super.key,
     required this.latitude,
     required this.longitude,
     required this.isIncoming,
+    this.lightIncoming = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    const foreground = AppColors.white;
-    const secondary = AppColors.white70;
-    final iconBackground =
-        isIncoming ? AppColors.customFF1684F8 : AppColors.custom33000000;
+    final useLightStyle = isIncoming && lightIncoming;
+    final foreground =
+        useLightStyle ? const Color(0xFF17243A) : AppColors.white;
+    final secondary =
+        useLightStyle ? const Color(0xFF77849A) : AppColors.white70;
+    final iconBackground = useLightStyle
+        ? const Color(0xFF1677D2)
+        : (isIncoming ? AppColors.customFF1684F8 : AppColors.custom33000000);
 
     return InkWell(
       borderRadius: BorderRadius.circular(16),
@@ -33,9 +39,11 @@ class ChatLocationBubble extends StatelessWidget {
             Container(
               height: 104,
               decoration: BoxDecoration(
-                color: isIncoming
-                    ? AppColors.customFF193260
-                    : AppColors.custom22FFFFFF,
+                color: useLightStyle
+                    ? const Color(0xFFEAF2FC)
+                    : (isIncoming
+                        ? AppColors.customFF193260
+                        : AppColors.custom22FFFFFF),
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Stack(
@@ -43,9 +51,11 @@ class ChatLocationBubble extends StatelessWidget {
                   Positioned.fill(
                     child: CustomPaint(
                       painter: _MapGridPainter(
-                        lineColor: isIncoming
-                            ? AppColors.custom44FFFFFF
-                            : AppColors.custom40FFFFFF,
+                        lineColor: useLightStyle
+                            ? const Color(0xFFBED4EF)
+                            : (isIncoming
+                                ? AppColors.custom44FFFFFF
+                                : AppColors.custom40FFFFFF),
                       ),
                     ),
                   ),

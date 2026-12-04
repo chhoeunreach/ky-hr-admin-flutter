@@ -84,6 +84,9 @@ class AppCacheService {
   Future<List<OfflineVideoRecord>> offlineVideos() =>
       _videoCache.offlineVideos();
 
+  ValueListenable<Map<String, OfflineVideoProgress>> get offlineVideoProgress =>
+      _videoCache.offlineProgress;
+
   Future<void> deleteOfflineVideo(String id) =>
       _videoCache.deleteOfflineVideo(id);
 

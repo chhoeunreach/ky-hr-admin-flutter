@@ -112,7 +112,7 @@ class LeaveScreenState extends State<LeaveScreen> with WidgetsBindingObserver {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const HeaderProfile(showMenuButton: false),
+                    const HeaderProfile(showMenuButton: true),
                     Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 14, vertical: 4),

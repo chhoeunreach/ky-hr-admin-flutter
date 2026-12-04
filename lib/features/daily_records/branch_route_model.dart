@@ -1,5 +1,36 @@
 import 'dart:convert';
 
+class RouteTrackPoint {
+  final DateTime recordedAt;
+  final double latitude;
+  final double longitude;
+  final double accuracyMeters;
+
+  const RouteTrackPoint({
+    required this.recordedAt,
+    required this.latitude,
+    required this.longitude,
+    this.accuracyMeters = 0,
+  });
+
+  Map<String, dynamic> toMap() => {
+        'recorded_at': recordedAt.toUtc().toIso8601String(),
+        'latitude': latitude,
+        'longitude': longitude,
+        'accuracy_meters': accuracyMeters,
+      };
+
+  factory RouteTrackPoint.fromMap(Map<String, dynamic> map) =>
+      RouteTrackPoint(
+        recordedAt: DateTime.tryParse('${map['recorded_at'] ?? ''}') ??
+            DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+        latitude: double.tryParse('${map['latitude'] ?? ''}') ?? 0,
+        longitude: double.tryParse('${map['longitude'] ?? ''}') ?? 0,
+        accuracyMeters:
+            double.tryParse('${map['accuracy_meters'] ?? ''}') ?? 0,
+      );
+}
+
 class RouteCheckpoint {
   final String id;
   final String branchName;
@@ -68,6 +99,7 @@ class BranchRoute {
   final String? startSelfiePath;
   final String? startAddress;
   final List<RouteCheckpoint> checkpoints;
+  final List<RouteTrackPoint> trackPoints;
   final DateTime? endTime;
   final double? endLatitude;
   final double? endLongitude;
@@ -75,6 +107,7 @@ class BranchRoute {
   final String? finalSummary;
   final int totalMinutes;
   final bool isSynced;
+  final int? serverEntryId;
   final String missionMode; // 'round_trip' | 'multi_branch'
   final List<String> supportingPhotos;
   final List<String> supportingFiles;
@@ -93,6 +126,7 @@ class BranchRoute {
     this.startSelfiePath,
     this.startAddress,
     this.checkpoints = const [],
+    this.trackPoints = const [],
     this.endTime,
     this.endLatitude,
     this.endLongitude,
@@ -100,6 +134,7 @@ class BranchRoute {
     this.finalSummary,
     this.totalMinutes = 0,
     this.isSynced = false,
+    this.serverEntryId,
     this.supportingPhotos = const [],
     this.supportingFiles = const [],
     this.supportingLinks = const [],
@@ -168,6 +203,7 @@ class BranchRoute {
     String? startSelfiePath,
     String? startAddress,
     List<RouteCheckpoint>? checkpoints,
+    List<RouteTrackPoint>? trackPoints,
     DateTime? endTime,
     double? endLatitude,
     double? endLongitude,
@@ -175,6 +211,7 @@ class BranchRoute {
     String? finalSummary,
     int? totalMinutes,
     bool? isSynced,
+    int? serverEntryId,
     List<String>? supportingPhotos,
     List<String>? supportingFiles,
     List<String>? supportingLinks,
@@ -192,6 +229,7 @@ class BranchRoute {
       startSelfiePath: startSelfiePath ?? this.startSelfiePath,
       startAddress: startAddress ?? this.startAddress,
       checkpoints: checkpoints ?? this.checkpoints,
+      trackPoints: trackPoints ?? this.trackPoints,
       endTime: endTime ?? this.endTime,
       endLatitude: endLatitude ?? this.endLatitude,
       endLongitude: endLongitude ?? this.endLongitude,
@@ -199,6 +237,7 @@ class BranchRoute {
       finalSummary: finalSummary ?? this.finalSummary,
       totalMinutes: totalMinutes ?? this.totalMinutes,
       isSynced: isSynced ?? this.isSynced,
+      serverEntryId: serverEntryId ?? this.serverEntryId,
       supportingPhotos: supportingPhotos ?? this.supportingPhotos,
       supportingFiles: supportingFiles ?? this.supportingFiles,
       supportingLinks: supportingLinks ?? this.supportingLinks,
@@ -218,6 +257,7 @@ class BranchRoute {
         'start_selfie_path': startSelfiePath,
         'start_address': startAddress,
         'checkpoints': checkpoints.map((c) => c.toMap()).toList(),
+        'track_points': trackPoints.map((point) => point.toMap()).toList(),
         'end_time': endTime?.toIso8601String(),
         'end_latitude': endLatitude,
         'end_longitude': endLongitude,
@@ -225,6 +265,7 @@ class BranchRoute {
         'final_summary': finalSummary,
         'total_minutes': totalMinutes,
         'is_synced': isSynced,
+        'server_entry_id': serverEntryId,
         'supporting_photos': supportingPhotos,
         'supporting_files': supportingFiles,
         'supporting_links': supportingLinks,
@@ -254,6 +295,12 @@ class BranchRoute {
               ?.map((c) => RouteCheckpoint.fromMap(c as Map<String, dynamic>))
               .toList() ??
           [],
+      trackPoints: (map['track_points'] as List?)
+              ?.whereType<Map>()
+              .map((point) => RouteTrackPoint.fromMap(
+                  Map<String, dynamic>.from(point)))
+              .toList() ??
+          [],
       endTime: map['end_time'] != null
           ? DateTime.tryParse(map['end_time'].toString())
           : null,
@@ -269,6 +316,9 @@ class BranchRoute {
           ? int.tryParse(map['total_minutes'].toString()) ?? 0
           : 0,
       isSynced: map['is_synced'] == true,
+      serverEntryId: map['server_entry_id'] == null
+          ? null
+          : int.tryParse(map['server_entry_id'].toString()),
       supportingPhotos:
           (map['supporting_photos'] as List?)?.map((e) => '$e').toList() ?? [],
       supportingFiles:

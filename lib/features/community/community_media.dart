@@ -798,16 +798,19 @@ class FeedVideoAutoplayManager extends ChangeNotifier {
     entry.position = position ?? entry.position;
     entry.mediaId = mediaId ?? entry.mediaId;
     entry.playbackPosition = playbackPosition ?? entry.playbackPosition;
-
-    if (fraction <= 0 && identical(_active, owner)) {
-      _active = null;
-      _activePaused = false;
-    }
     if (fraction <= 0 && identical(_suppressed, owner)) _suppressed = null;
     final nowVisible = entry.fraction >= visibilityThreshold;
-    if (nowVisible != wasVisible || (_active == null && nowVisible)) {
+    if ((fraction <= 0 && identical(_active, owner)) ||
+        nowVisible != wasVisible ||
+        (_active == null && nowVisible)) {
       _promoteMostVisible();
     }
+  }
+
+  void _registerTile(Object owner, int? position, bool autoPlay) {
+    final entry = _tiles.putIfAbsent(owner, _TileVisibility.new);
+    entry.position = position;
+    entry.autoPlay = autoPlay;
   }
 
   void unregister(Object owner) {
@@ -817,8 +820,7 @@ class FeedVideoAutoplayManager extends ChangeNotifier {
       rememberPosition(entry!.mediaId!, entry.playbackPosition!);
     }
     if (identical(_active, owner)) {
-      _active = null;
-      _activePaused = false;
+      _promoteMostVisible();
     }
     if (identical(_suppressed, owner)) _suppressed = null;
     if (_active == null) _promoteMostVisible();
@@ -827,7 +829,9 @@ class FeedVideoAutoplayManager extends ChangeNotifier {
   /// Whether [owner] sits directly next to the active video and may be
   /// initialized ahead of time. Only allowed on fast, unmetered networks.
   bool shouldPreload(Object owner) {
-    if (!preloadAllowed) return false;
+    if (!_foreground || !preloadAllowed || _fullscreenOwner != null) {
+      return false;
+    }
     final active = _active;
     if (active == null) return false;
     final activePosition = _tiles[active]?.position;
@@ -841,7 +845,11 @@ class FeedVideoAutoplayManager extends ChangeNotifier {
   Duration? resumePosition(String mediaId) => _resumePositions[mediaId];
 
   void rememberPosition(String mediaId, Duration position) {
-    if (mediaId.isEmpty || position <= const Duration(seconds: 1)) return;
+    if (mediaId.isEmpty) return;
+    if (position <= const Duration(seconds: 1)) {
+      forgetPosition(mediaId);
+      return;
+    }
     _resumePositions.remove(mediaId);
     _resumePositions[mediaId] = position;
     while (_resumePositions.length > _maxRememberedPositions) {
@@ -898,17 +906,21 @@ class FeedVideoAutoplayManager extends ChangeNotifier {
     _preloadProbed = true;
     try {
       final connectivity = Connectivity();
-      _preloadAllowed = _isUnmetered(await connectivity.checkConnectivity());
+      _updatePreloadNetwork(await connectivity.checkConnectivity());
       connectivity.onConnectivityChanged.listen((results) {
-        final allowed = _isUnmetered(results);
-        if (allowed == _preloadAllowed) return;
-        _preloadAllowed = allowed;
-        notifyListeners();
+        _updatePreloadNetwork(results);
       });
     } catch (_) {
       // Without connectivity information preloading stays disabled.
       _preloadAllowed = false;
     }
+  }
+
+  void _updatePreloadNetwork(List<ConnectivityResult> results) {
+    final allowed = _isUnmetered(results);
+    if (allowed == _preloadAllowed) return;
+    _preloadAllowed = allowed;
+    notifyListeners();
   }
 
   static bool _isUnmetered(List<ConnectivityResult> results) =>
@@ -1058,17 +1070,39 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
 
   String get _mediaId => widget.playbackUri.toString();
 
-  bool get _canDownloadOffline =>
-      widget.useVideoCache &&
-      CommunityVideoCache.instance.supportsOffline(widget.playbackUri);
+  Uri? get _offlineSource {
+    if (!widget.useVideoCache) return null;
+    final cache = CommunityVideoCache.instance;
+    final original = cache.supportsOffline(widget.uri) ? widget.uri : null;
+    if (original != null && original != widget.playbackUri) {
+      final status = cache.offlineProgress.value[cache.videoId(original)];
+      if (status != null &&
+          (status.ready || status.downloading || status.waitingForWifi)) {
+        return original;
+      }
+      final streamStatus = cache.offlineProgress.value
+          [cache.videoId(widget.playbackUri)];
+      // If the adaptive stream could not be saved, offer the uploaded file as
+      // the retry target when it is available.
+      if (streamStatus?.failed == true) return original;
+    }
+    if (cache.supportsOffline(widget.playbackUri)) return widget.playbackUri;
+    return original;
+  }
 
-  int get _feedPosition => widget.feedPosition ?? 0;
+  bool get _canDownloadOffline => _offlineSource != null;
 
   @override
   void initState() {
     super.initState();
     _manager.addListener(_onManagerChanged);
     widget.muteController?.addListener(_onMuteChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // VisibilityDetector skips the first callback for fully hidden tiles.
+      _manager._registerTile(this, widget.feedPosition, widget.autoPlay);
+      _syncPreload();
+    });
   }
 
   bool get _muted => widget.muteController?.muted ?? _manager.muted;
@@ -1089,16 +1123,21 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
       oldWidget.muteController?.removeListener(_onMuteChanged);
       widget.muteController?.addListener(_onMuteChanged);
     }
-    if (oldWidget.feedPosition != widget.feedPosition) {
-      _manager.updateVisibility(this, _visible ? 1 : 0,
-          position: _feedPosition,
-          mediaId: _mediaId,
-          autoPlay: widget.autoPlay,
-          playbackPosition: _lastPosition);
+    if (oldWidget.feedPosition != widget.feedPosition ||
+        oldWidget.autoPlay != widget.autoPlay) {
+      _manager._registerTile(this, widget.feedPosition, widget.autoPlay);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _syncPreload();
+      });
     }
     if (oldWidget.uri == widget.uri &&
         oldWidget.playbackUri == widget.playbackUri &&
         oldWidget.useVideoCache == widget.useVideoCache) return;
+    if (oldWidget.rememberPlayback &&
+        (_ready || _lastPosition > Duration.zero)) {
+      _manager.rememberPosition(
+          oldWidget.playbackUri.toString(), _lastPosition);
+    }
     _playTimer?.cancel();
     _playTimer = null;
     _disposeTimer?.cancel();
@@ -1118,16 +1157,20 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
     _firstFrameReported = false;
     _resumePosition = null;
     _lastPosition = Duration.zero;
+    _rememberedAt = null;
     _flushPlaybackTracking();
     _reportPlayState(false);
     _tracker.videoReleased(_mediaId);
     controller?.removeListener(_onPlayerChanged);
     controller?.dispose();
-    if (_visible) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _visible) _ensureController();
-      });
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_visible) {
+        _ensureController();
+      } else {
+        _syncPreload();
+      }
+    });
   }
 
   @override
@@ -1158,13 +1201,14 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
 
   void _rememberPosition({bool force = false}) {
     if (!widget.rememberPlayback) return;
-    if (_lastPosition <= Duration.zero) return;
+    if (!_ready && _lastPosition <= Duration.zero) return;
     final now = DateTime.now();
     if (!force &&
         _rememberedAt != null &&
         now.difference(_rememberedAt!) < _rememberEvery) return;
     _rememberedAt = now;
-    _manager.rememberPosition(_mediaId, _lastPosition);
+    _manager.rememberPosition(_mediaId,
+        _controller?.value.isCompleted == true ? Duration.zero : _lastPosition);
   }
 
   void _flushPlaybackTracking() {
@@ -1187,16 +1231,23 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
     if (controller != null && _ready) {
       controller.setVolume(_muted ? 0 : 1);
     }
-    // Start preparing the next feed video as soon as this tile becomes active.
-    // Visibility callbacks can arrive before autoplay ownership is assigned,
-    // so relying on another scroll event can leave the next tile unbuffered.
-    if (!_visible && widget.autoPlay && _manager.shouldPreload(this)) {
+    _syncPreload();
+    _syncPlayback();
+    setState(() {});
+  }
+
+  void _syncPreload() {
+    if (_visible || _fullscreenRefresh != null || _manager.isActive(this)) {
+      return;
+    }
+    if (widget.autoPlay && _manager.shouldPreload(this)) {
       _disposeTimer?.cancel();
       _disposeTimer = null;
       _ensureController();
+    } else if ((_controller != null || _initializing) &&
+        _disposeTimer == null) {
+      _scheduleDispose();
     }
-    _syncPlayback();
-    setState(() {});
   }
 
   void _updatePlayerView(VoidCallback update) {
@@ -1243,15 +1294,10 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
     }
     final fraction = info.visibleFraction;
     _manager.updateVisibility(this, fraction,
-        position: _feedPosition,
-        mediaId: _mediaId,
-        autoPlay: widget.autoPlay,
-        playbackPosition: widget.rememberPlayback ? _lastPosition : null);
+        position: widget.feedPosition, autoPlay: widget.autoPlay);
     final nowVisible = fraction >= _visibilityThreshold;
     if (nowVisible == _visible) {
-      if (!nowVisible && widget.autoPlay && _manager.shouldPreload(this)) {
-        _ensureController();
-      }
+      _syncPreload();
       return;
     }
     _visible = nowVisible;
@@ -1270,7 +1316,7 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
       _playTimer?.cancel();
       _playTimer = null;
       if (_manager.isActive(this)) _manager.deactivate(this);
-      _scheduleDispose();
+      _syncPreload();
     }
   }
 
@@ -1280,7 +1326,12 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
         ? const Duration(milliseconds: 1200)
         : _disposeDelay;
     _disposeTimer = Timer(delay, () {
-      if (!mounted || _visible || _manager.isActive(this)) return;
+      _disposeTimer = null;
+      if (!mounted ||
+          _visible ||
+          _fullscreenRefresh != null ||
+          _manager.isActive(this) ||
+          (widget.autoPlay && _manager.shouldPreload(this))) return;
       _releaseController();
     });
   }
@@ -1312,8 +1363,7 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
     final epoch = ++_initializationEpoch;
     final remote = _usingFallback ? widget.uri : widget.playbackUri;
     final source = widget.useVideoCache && !_bypassCache
-        ? await CommunityVideoCache.instance
-            .playbackUri(remote)
+        ? await _cachedPlaybackUri(remote)
             .timeout(const Duration(seconds: 2), onTimeout: () => remote)
         : remote;
     if (!mounted || epoch != _initializationEpoch) return;
@@ -1374,6 +1424,37 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
     }
   }
 
+  Future<Uri> _cachedPlaybackUri(Uri remote) async {
+    final cache = CommunityVideoCache.instance;
+    final original = widget.uri;
+    if (remote == widget.playbackUri &&
+        original != remote &&
+        cache.supportsOffline(original)) {
+      final saved = await cache.playbackUri(original);
+      if (saved != original) return saved;
+    }
+    return cache.playbackUri(remote);
+  }
+
+  Future<void> _downloadOffline(Uri source, {required bool automatic}) async {
+    final cache = CommunityVideoCache.instance;
+    await cache.downloadForOffline(source,
+        title: widget.offlineTitle, automatic: automatic);
+
+    // The adaptive HLS rendition can fail because of a server playlist or CDN
+    // response. If the original upload is a supported video file, save that
+    // instead so the user still gets a complete offline copy.
+    if (!mounted ||
+        source != widget.playbackUri ||
+        widget.uri == source ||
+        !cache.supportsOffline(widget.uri) ||
+        cache.offlineProgress.value[cache.videoId(source)]?.failed != true) {
+      return;
+    }
+    await cache.downloadForOffline(widget.uri,
+        title: widget.offlineTitle, automatic: automatic);
+  }
+
   void _resetBufferingIndicator() {
     _bufferingIndicatorTimer?.cancel();
     _bufferingIndicatorTimer = null;
@@ -1408,9 +1489,10 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
             ? value.duration
             : requestedPosition;
     final cache = CommunityVideoCache.instance;
+    final offline = _offlineSource;
     final savedOffline = _cacheInUse &&
-        cache.offlineProgress.value[cache.videoId(widget.playbackUri)]?.ready ==
-            true;
+        offline != null &&
+        cache.offlineProgress.value[cache.videoId(offline)]?.ready == true;
     final buffered = value.buffered
         .any((range) => range.start <= position && position <= range.end);
     _bufferedSeekTimer?.cancel();
@@ -1464,16 +1546,14 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
       }
       if (value.isPlaying) _rememberPosition();
       _reportPlayState(value.isPlaying && !value.isBuffering);
+      final offline = _offlineSource;
       if (value.isPlaying &&
           !value.isBuffering &&
           value.position > Duration.zero &&
           !_offlineDownloadRequested &&
-          _canDownloadOffline) {
+          offline != null) {
         _offlineDownloadRequested = true;
-        unawaited(CommunityVideoCache.instance.downloadForOffline(
-            widget.playbackUri,
-            title: widget.offlineTitle,
-            automatic: true));
+        unawaited(_downloadOffline(offline, automatic: true));
       }
       return;
     }
@@ -1539,15 +1619,10 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
 
   Future<void> _openFullscreen() async {
     if (_fullscreenRefresh != null) return;
-    final restoreOrientations =
-        MediaQuery.orientationOf(context) == Orientation.landscape
-            ? const [
-                DeviceOrientation.landscapeLeft,
-                DeviceOrientation.landscapeRight
-              ]
-            : const [DeviceOrientation.portraitUp];
-    var fullscreenLandscape =
-        MediaQuery.orientationOf(context) == Orientation.landscape;
+    const portraitOrientation = [DeviceOrientation.portraitUp];
+    await SystemChrome.setPreferredOrientations(portraitOrientation);
+    var fullscreenLandscape = false;
+    var fullscreenFit = false;
     try {
       await SystemChrome.setEnabledSystemUIMode(
         SystemUiMode.immersiveSticky,
@@ -1557,7 +1632,7 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
       // Full-screen playback still works if a platform rejects immersive mode.
     }
     if (!mounted) {
-      await SystemChrome.setPreferredOrientations(restoreOrientations);
+      await SystemChrome.setPreferredOrientations(portraitOrientation);
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       return;
     }
@@ -1623,7 +1698,7 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
                           child: Stack(fit: StackFit.expand, children: [
                             InteractiveViewer(
                               transformationController: fullscreenTransform,
-                              minScale: 1,
+                              minScale: .75,
                               maxScale: 4,
                               panEnabled: true,
                               scaleEnabled: true,
@@ -1631,9 +1706,10 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
                               onInteractionStart: (_) =>
                                   revealFullscreenControls(),
                               child: _playerLayer(
-                                  fit: fullscreenLandscape
-                                      ? BoxFit.cover
-                                      : BoxFit.contain),
+                                fit: fullscreenFit
+                                    ? BoxFit.cover
+                                    : BoxFit.contain,
+                              ),
                             ),
                             _pausedOverlay(showPlayButton: controlsVisible),
                           ]),
@@ -1653,15 +1729,26 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
                               onTogglePlay: _togglePlay,
                               onToggleMute: _toggleMute,
                               isLandscape: fullscreenLandscape,
+                              isFullFit: fullscreenFit,
+                              onToggleFit: () {
+                                fullscreenFit = !fullscreenFit;
+                                fullscreenTransform.value =
+                                    fullscreenTransform.value.clone()
+                                      ..setIdentity();
+                                refresh.value++;
+                              },
                               onToggleOrientation: () async {
                                 fullscreenLandscape = !fullscreenLandscape;
+                                fullscreenTransform.value =
+                                    fullscreenTransform.value.clone()
+                                      ..setIdentity();
                                 await SystemChrome.setPreferredOrientations(
                                   fullscreenLandscape
                                       ? const [
                                           DeviceOrientation.landscapeLeft,
                                           DeviceOrientation.landscapeRight,
                                         ]
-                                      : const [DeviceOrientation.portraitUp],
+                                      : portraitOrientation,
                                 );
                                 refresh.value++;
                               },
@@ -1683,14 +1770,15 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
                             ),
                           ),
                         ),
-                      if (controlsVisible && _canDownloadOffline)
+                      if (_canDownloadOffline)
                         Positioned(
                           top: MediaQuery.paddingOf(context).top + 8,
                           left: 68,
                           right: 12,
                           child: Align(
                             alignment: AlignmentDirectional.centerEnd,
-                            child: _offlineButton(),
+                            child:
+                                _offlineButton(showWhenIdle: controlsVisible),
                           ),
                         ),
                     ],
@@ -1710,7 +1798,7 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
       fullscreenControlsVisible.dispose();
       fullscreenTransform.dispose();
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      await SystemChrome.setPreferredOrientations(restoreOrientations);
+      await SystemChrome.setPreferredOrientations(portraitOrientation);
       _manager._leaveFullscreen(this);
       _fullscreenRefresh = null;
       refresh.dispose();
@@ -1932,32 +2020,40 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
         ]));
   }
 
-  Widget _offlineButton() {
+  Widget _offlineButton({bool showWhenIdle = true}) {
     final cache = CommunityVideoCache.instance;
-    final id = cache.videoId(widget.playbackUri);
     return ValueListenableBuilder<Map<String, OfflineVideoProgress>>(
       valueListenable: cache.offlineProgress,
       builder: (context, statuses, _) {
+        final source = _offlineSource;
+        if (source == null) return const SizedBox.shrink();
+        final id = cache.videoId(source);
         final status = statuses[id] ?? const OfflineVideoProgress();
+        if (!showWhenIdle && !status.downloading) {
+          return const SizedBox.shrink();
+        }
         final label = status.ready
             ? communityText('Ready offline')
             : status.downloading
                 ? communityText('Downloading')
-                : status.failed
-                    ? communityText('Retry download')
-                    : communityText('Download offline');
-        final text = status.downloading && status.totalSegments > 0
+                : status.waitingForWifi
+                    ? communityText('Waiting for Wi-Fi')
+                    : status.failed
+                        ? communityText('Retry download')
+                        : communityText('Download offline');
+        final text = status.downloading && status.hasProgress
             ? '$label ${(status.fraction * 100).round()}%'
             : label;
         final background = AppColors.black.withValues(alpha: .65);
         return Tooltip(
-          message: text,
+          message:
+              status.waitingForWifi ? communityText('Download offline') : text,
           excludeFromSemantics: true,
           child: TextButton.icon(
             onPressed: status.ready || status.downloading
                 ? null
-                : () => unawaited(cache.downloadForOffline(widget.playbackUri,
-                    title: widget.offlineTitle)),
+                : () => unawaited(
+                    _downloadOffline(source, automatic: false)),
             style: TextButton.styleFrom(
               foregroundColor: AppColors.white,
               disabledForegroundColor: AppColors.white,
@@ -1973,7 +2069,7 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
                     width: 14,
                     height: 14,
                     child: CircularProgressIndicator(
-                      value: status.totalSegments == 0 ? null : status.fraction,
+                      value: status.hasProgress ? status.fraction : null,
                       strokeWidth: 2,
                       color: AppColors.white,
                     ),
@@ -2083,6 +2179,8 @@ class _FullscreenVideoControls extends StatefulWidget {
     required this.onTogglePlay,
     required this.onToggleMute,
     required this.isLandscape,
+    required this.isFullFit,
+    required this.onToggleFit,
     required this.onToggleOrientation,
   });
 
@@ -2091,6 +2189,8 @@ class _FullscreenVideoControls extends StatefulWidget {
   final VoidCallback onTogglePlay;
   final VoidCallback onToggleMute;
   final bool isLandscape;
+  final bool isFullFit;
+  final VoidCallback onToggleFit;
   final VoidCallback onToggleOrientation;
 
   @override
@@ -2182,7 +2282,16 @@ class _FullscreenVideoControlsState extends State<_FullscreenVideoControls> {
                       color: AppColors.white,
                     ),
                     IconButton(
-                      tooltip: communityText('Rotate screen'),
+                      tooltip: communityText(
+                          widget.isFullFit ? 'Show entire video' : 'Full fit'),
+                      onPressed: widget.onToggleFit,
+                      icon: Icon(widget.isFullFit
+                          ? Icons.aspect_ratio_rounded
+                          : Icons.fit_screen_rounded),
+                      color: AppColors.white,
+                    ),
+                    IconButton(
+                      tooltip: communityText('Rotate video'),
                       onPressed: widget.onToggleOrientation,
                       icon: Icon(widget.isLandscape
                           ? Icons.stay_current_portrait_rounded

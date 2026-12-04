@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:cnattendance/services/app_cache_service.dart';
 import 'package:cnattendance/features/community/video_cache.dart';
 import 'package:cnattendance/features/community/community_media.dart';
 import 'package:cnattendance/theme/enterprise_theme.dart';
 import 'package:cnattendance/utils/constant.dart';
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_translate/flutter_translate.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
@@ -416,22 +419,58 @@ class _OfflineVideoList extends StatefulWidget {
 class _OfflineVideoListState extends State<_OfflineVideoList> {
   List<OfflineVideoRecord> _videos = const [];
   bool _loading = true;
+  Set<String> _readyVideoIds = const {};
+  Timer? _reloadTimer;
+  int _reloadRequest = 0;
 
   @override
   void initState() {
     super.initState();
+    _readyVideoIds = _currentReadyVideoIds;
+    widget.service.offlineVideoProgress.addListener(_onOfflineProgress);
     _reload();
+  }
+
+  @override
+  void dispose() {
+    widget.service.offlineVideoProgress.removeListener(_onOfflineProgress);
+    _reloadTimer?.cancel();
+    super.dispose();
   }
 
   @override
   void didUpdateWidget(covariant _OfflineVideoList oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.service != widget.service) {
+      oldWidget.service.offlineVideoProgress.removeListener(_onOfflineProgress);
+      _reloadTimer?.cancel();
+      _readyVideoIds = _currentReadyVideoIds;
+      widget.service.offlineVideoProgress.addListener(_onOfflineProgress);
+      _reload();
+    }
     if (oldWidget.working && !widget.working) _reload();
   }
 
+  Set<String> get _currentReadyVideoIds => {
+        for (final entry in widget.service.offlineVideoProgress.value.entries)
+          if (entry.value.ready) entry.key,
+      };
+
+  void _onOfflineProgress() {
+    final readyIds = _currentReadyVideoIds;
+    if (setEquals(readyIds, _readyVideoIds)) return;
+    _readyVideoIds = readyIds;
+    _reloadTimer?.cancel();
+    _reloadTimer = Timer(const Duration(milliseconds: 100), () {
+      _reload();
+      widget.onCacheChanged();
+    });
+  }
+
   Future<void> _reload() async {
+    final request = ++_reloadRequest;
     final videos = await widget.service.offlineVideos();
-    if (!mounted) return;
+    if (!mounted || request != _reloadRequest) return;
     setState(() {
       _videos = videos;
       _loading = false;

@@ -63,7 +63,7 @@ class AttendanceScreenState extends State<AttendanceScreen> {
               slivers: [
                 SliverToBoxAdapter(
                     child: Column(children: [
-                  const HeaderProfile(showMenuButton: false),
+                  const HeaderProfile(showMenuButton: true),
                   AttendanceStatus(),
                   AttendanceToggle(),
                 ])),

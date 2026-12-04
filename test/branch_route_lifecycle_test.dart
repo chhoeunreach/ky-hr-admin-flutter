@@ -2,6 +2,7 @@ import 'package:cnattendance/features/daily_records/active_mission_floating_butt
 import 'package:cnattendance/features/daily_records/branch_mission_editor.dart';
 import 'package:cnattendance/features/daily_records/branch_route_model.dart';
 import 'package:cnattendance/features/daily_records/branch_route_storage.dart';
+import 'package:cnattendance/features/daily_records/branch_route_tracker_service.dart';
 import 'package:cnattendance/features/daily_records/daily_records_api.dart';
 import 'package:cnattendance/features/daily_records/quick_create.dart';
 import 'package:flutter/material.dart';
@@ -12,9 +13,31 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('Branch Route Lifecycle & Offline Storage', () {
-    setUp(() {
+    setUp(() async {
       SharedPreferences.setMockInitialValues({});
       BranchRouteStorage.activeRouteNotifier.value = null;
+      await BranchRouteTrackerService.instance.stop();
+      BranchRouteTrackerService.instance.permissionOverrideForTesting = true;
+      BranchRouteTrackerService.instance.skipNativeTrackingForTesting = true;
+    });
+
+    tearDown(() {
+      BranchRouteTrackerService.instance.permissionOverrideForTesting = null;
+      BranchRouteTrackerService.instance.skipNativeTrackingForTesting = false;
+    });
+
+    test('Branch Route tracking requires GPS and background location access',
+        () async {
+      final tracker = BranchRouteTrackerService.instance;
+      tracker.permissionOverrideForTesting = false;
+
+      expect(await tracker.requestRequiredPermissions(), isFalse);
+      expect(
+        await tracker.start('route_without_permission',
+            requestPermissions: false),
+        isFalse,
+      );
+      expect(tracker.isTracking.value, isFalse);
     });
 
     test('RouteCheckpoint serializes and deserializes correctly', () {
@@ -44,12 +67,16 @@ void main() {
     });
 
     test('BranchRoute calculates duration and formatted timer strings', () {
-      final startTime = DateTime.now().subtract(const Duration(hours: 2, minutes: 35, seconds: 10));
+      final startTime = DateTime.now()
+          .subtract(const Duration(hours: 2, minutes: 35, seconds: 10));
       final route = BranchRoute(
         id: 'route_101',
         purpose: 'ចុះថតរូប និងវីដេអូប្រចាំសប្តាហ៍',
         originBranch: 'សាខាទី១ - ទួលគោក (Toul Kork)',
-        targetBranches: ['សាខាទី២ - សែនសុខ (Sen Sok)', 'សាខាទី៣ - ច្បារអំពៅ (Chbar Ampov)'],
+        targetBranches: [
+          'សាខាទី២ - សែនសុខ (Sen Sok)',
+          'សាខាទី៣ - ច្បារអំពៅ (Chbar Ampov)'
+        ],
         status: 'processing',
         startTime: startTime,
         startLatitude: 11.5682,
@@ -64,7 +91,9 @@ void main() {
       expect(route.liveTimerString, contains('02:35'));
     });
 
-    test('BranchRoute serializes and deserializes supporting photos, files, and links', () {
+    test(
+        'BranchRoute serializes and deserializes supporting photos, files, and links',
+        () {
       final route = BranchRoute(
         id: 'route_support_1',
         purpose: 'ចុះថតរូបផលិតផល 📸 ហាងទួលគោក',
@@ -74,7 +103,10 @@ void main() {
         startTime: DateTime.now(),
         supportingPhotos: ['/tmp/compressed_1.jpg', '/tmp/compressed_2.jpg'],
         supportingFiles: ['/tmp/catalog.pdf', '/tmp/price.xlsx'],
-        supportingLinks: ['https://drive.google.com/test', 'https://t.me/channel'],
+        supportingLinks: [
+          'https://drive.google.com/test',
+          'https://t.me/channel'
+        ],
       );
 
       final map = route.toMap();
@@ -88,7 +120,34 @@ void main() {
       expect(restored.supportingLinks.first, contains('drive.google.com'));
     });
 
-    test('BranchRouteStorage handles active route lifecycle and history archiving', () async {
+    test('BranchRoute persists GPS breadcrumbs and server record identity', () {
+      final point = RouteTrackPoint(
+        recordedAt: DateTime.utc(2026, 12, 4, 7),
+        latitude: 11.5564,
+        longitude: 104.9282,
+        accuracyMeters: 18,
+      );
+      final route = BranchRoute(
+        id: 'route_track_1',
+        purpose: 'Visit branch',
+        originBranch: 'Main branch',
+        targetBranches: const ['North branch'],
+        status: 'processing',
+        startTime: DateTime.utc(2026, 12, 4, 7),
+        trackPoints: [point],
+        serverEntryId: 42,
+      );
+
+      final restored = BranchRoute.fromJson(route.toJson());
+      expect(restored.trackPoints, hasLength(1));
+      expect(restored.trackPoints.single.latitude, point.latitude);
+      expect(restored.trackPoints.single.accuracyMeters, 18);
+      expect(restored.serverEntryId, 42);
+    });
+
+    test(
+        'BranchRouteStorage handles active route lifecycle and history archiving',
+        () async {
       // 1. Initially no active route
       expect(await BranchRouteStorage.getActiveRoute(), isNull);
 
@@ -156,7 +215,55 @@ void main() {
       expect(history.first.finalSummary, equals('បានបញ្ចប់គ្រប់គោលដៅ'));
     });
 
-    testWidgets('BranchMissionEditor renders Stage 1 start view with server time and clean UI', (tester) async {
+    test('history pruning preserves routes waiting for evidence sync',
+        () async {
+      final now = DateTime.now();
+      final routes = [
+        for (var i = 0; i < 50; i++)
+          BranchRoute(
+            id: 'synced_$i',
+            purpose: 'Completed route',
+            originBranch: 'Origin',
+            targetBranches: const [],
+            status: 'completed',
+            startTime: now.subtract(Duration(days: i + 1)),
+            isSynced: true,
+          ),
+        BranchRoute(
+          id: 'pending_evidence',
+          purpose: 'Pending route',
+          originBranch: 'Origin',
+          targetBranches: const [],
+          status: 'completed',
+          startTime: now.subtract(const Duration(days: 60)),
+        ),
+      ];
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(
+        BranchRouteStorage.historyKey,
+        routes.map((route) => route.toJson()).toList(),
+      );
+
+      await BranchRouteStorage.saveToHistory(
+        BranchRoute(
+          id: 'new_synced',
+          purpose: 'New completed route',
+          originBranch: 'Origin',
+          targetBranches: const [],
+          status: 'completed',
+          startTime: now,
+          isSynced: true,
+        ),
+      );
+
+      final history = await BranchRouteStorage.getRouteHistory();
+      expect(history.any((route) => route.id == 'pending_evidence'), isTrue);
+      expect(history.length, 50);
+    });
+
+    testWidgets(
+        'BranchMissionEditor renders Stage 1 start view with server time and clean UI',
+        (tester) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -179,7 +286,8 @@ void main() {
 
       // Verify Mandatory Selfie field is removed from form
       expect(find.text('ថតរូប Selfie ផ្ទាល់ (Front Camera)'), findsNothing);
-      expect(find.text('ថតរូប Selfie ចេញដំណើរ (Mandatory Selfie)'), findsNothing);
+      expect(
+          find.text('ថតរូប Selfie ចេញដំណើរ (Mandatory Selfie)'), findsNothing);
 
       // Verify Purpose rich toolbar items (Image, File, Emoji, Link)
       expect(find.text('រូបភាព'), findsOneWidget);
@@ -195,10 +303,12 @@ void main() {
 
       // Verify GPS status is hidden (runs in background)
       expect(find.text('កំពុងចាប់ទីតាំង GPS...'), findsNothing);
-      expect(find.text('GPS ដំណើរការស្វ័យប្រវត្តក្នុង background'), findsNothing);
+      expect(
+          find.text('GPS ដំណើរការស្វ័យប្រវត្តក្នុង background'), findsNothing);
     });
 
-    testWidgets('BranchMissionEditor inserts emoji into mission purpose', (tester) async {
+    testWidgets('BranchMissionEditor inserts emoji into mission purpose',
+        (tester) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -219,7 +329,9 @@ void main() {
       expect(find.text('📍'), findsWidgets);
     });
 
-    testWidgets('BranchMissionEditor validates mission purpose before launching selfie and starting', (tester) async {
+    testWidgets(
+        'BranchMissionEditor validates mission purpose before launching selfie and starting',
+        (tester) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -236,7 +348,9 @@ void main() {
       expect(find.text('សូមបញ្ចូលគោលបំណងបេសកកម្ម!'), findsOneWidget);
     });
 
-    testWidgets('BranchMissionEditor renders Stage 2 processing view when active route is in transit (Departed)', (tester) async {
+    testWidgets(
+        'BranchMissionEditor renders Stage 2 processing view when active route is in transit (Departed)',
+        (tester) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -263,14 +377,19 @@ void main() {
       expect(find.text('មកដល់សាខា (Arrive at Branch)'), findsOneWidget);
       expect(find.text('បញ្ចប់'), findsOneWidget);
       expect(find.text('ចេញបន្ត (Depart)'), findsNothing);
-      expect(find.textContaining('កំពុងធ្វើដំណើរ (ចេញពី៖ សាខាទី១ - ទួលគោក (Toul Kork))'), findsOneWidget);
+      expect(
+          find.textContaining(
+              'កំពុងធ្វើដំណើរ (ចេញពី៖ សាខាទី១ - ទួលគោក (Toul Kork))'),
+          findsOneWidget);
 
       // Verify mission cannot be cancelled (no cancel button)
       expect(find.byIcon(Icons.cancel_outlined), findsNothing);
       expect(find.text('លុបចោលបេសកកម្ម'), findsNothing);
     });
 
-    testWidgets('BranchMissionEditor arrival sheet displays system branches, other option, and mandatory selfie', (tester) async {
+    testWidgets(
+        'BranchMissionEditor arrival sheet displays system branches, other option, and mandatory selfie',
+        (tester) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -289,6 +408,7 @@ void main() {
         home: BranchMissionEditor(api: DailyRecordsApi()),
       ));
       await tester.pumpAndSettle();
+      expect(BranchRouteTrackerService.instance.isTracking.value, isTrue);
 
       // Tap arrival button to open arrival sheet modal
       await tester.tap(find.text('មកដល់សាខា (Arrive at Branch)'));
@@ -298,13 +418,17 @@ void main() {
       expect(find.text('មកដល់សាខា (Arrival Check-in)'), findsOneWidget);
       expect(find.text('សាខាដែលបានមកដល់ (Arrived Branch) *'), findsOneWidget);
       // No separate work photo & selfie field shown on form
-      expect(find.text('រូបភាពភស្តុតាងការងារ / Selfie (Work Photo & Selfie) *'), findsNothing);
-      expect(find.text('ថតរូប Selfie មកដល់សាខា (Mandatory Selfie) *'), findsNothing);
+      expect(find.text('រូបភាពភស្តុតាងការងារ / Selfie (Work Photo & Selfie) *'),
+          findsNothing);
+      expect(find.text('ថតរូប Selfie មកដល់សាខា (Mandatory Selfie) *'),
+          findsNothing);
       // Save button directly initiates selfie and saves check-in
       expect(find.text('រក្សាទុក Check-in'), findsOneWidget);
     });
 
-    testWidgets('BranchMissionEditor supports asModal rendering with drag handle and close button', (tester) async {
+    testWidgets(
+        'BranchMissionEditor supports asModal rendering with drag handle and close button',
+        (tester) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -330,7 +454,9 @@ void main() {
       expect(find.byIcon(Icons.cancel_outlined), findsNothing);
     });
 
-    testWidgets('BranchMissionEditor renders Stage 2 processing view when arrived at branch', (tester) async {
+    testWidgets(
+        'BranchMissionEditor renders Stage 2 processing view when arrived at branch',
+        (tester) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -360,7 +486,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('បេសកកម្មកំពុងដំណើរការ'), findsOneWidget);
-      expect(find.textContaining('បានមកដល់៖ សាខាទី២ - សែនសុខ (Sen Sok)'), findsOneWidget);
+      expect(find.textContaining('បានមកដល់៖ សាខាទី២ - សែនសុខ (Sen Sok)'),
+          findsOneWidget);
       // When arrived, user can depart to next branch or finish mission at top-right
       expect(find.text('ចេញបន្ត (Depart)'), findsOneWidget);
       expect(find.text('បញ្ចប់'), findsOneWidget);
@@ -370,7 +497,9 @@ void main() {
       expect(find.text('បានមកដល់សាខាសែនសុខ'), findsOneWidget);
     });
 
-    test('BranchRoute strict sequential state machine (ចេញ -> មកដល់ -> ចេញ -> បញ្ចប់)', () {
+    test(
+        'BranchRoute strict sequential state machine (ចេញ -> មកដល់ -> ចេញ -> បញ្ចប់)',
+        () {
       final startTime = DateTime.now().subtract(const Duration(hours: 1));
       // 1. Mission starts: employee departs from origin
       var route = BranchRoute(
@@ -428,14 +557,17 @@ void main() {
       expect(route.latestAction, equals('arrival'));
       expect(route.isDeparted, isFalse);
       expect(route.isArrived, isTrue);
-      expect(route.currentBranchName, equals('សាខាទី៣ - ច្បារអំពៅ (Chbar Ampov)'));
+      expect(
+          route.currentBranchName, equals('សាខាទី៣ - ច្បារអំពៅ (Chbar Ampov)'));
 
       // 5. Still processing indefinitely until finish is triggered
       expect(route.isProcessing, isTrue);
       expect(route.isCompleted, isFalse);
     });
 
-    testWidgets('BranchMissionEditor auto-selects origin branch from system preferences', (tester) async {
+    testWidgets(
+        'BranchMissionEditor auto-selects origin branch from system preferences',
+        (tester) async {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('user_branch', 'Sen Sok');
       await prefs.setStringList('system_branch_names', ['Sen Sok', 'BKK']);
@@ -449,7 +581,9 @@ void main() {
       expect(find.text('Sen Sok'), findsOneWidget);
     });
 
-    testWidgets('BranchMissionEditor toggles between Mode 1 (Round Trip) and Mode 2 (Multi-Branch)', (tester) async {
+    testWidgets(
+        'BranchMissionEditor toggles between Mode 1 (Round Trip) and Mode 2 (Multi-Branch)',
+        (tester) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -480,7 +614,9 @@ void main() {
       expect(find.text('ចាប់ផ្តើមបេសកកម្ម'), findsNothing);
     });
 
-    testWidgets('BranchMissionEditor renders Mode 1 (Round Trip) Stage 2 processing view and 1-click return button', (tester) async {
+    testWidgets(
+        'BranchMissionEditor renders Mode 1 (Round Trip) Stage 2 processing view and 1-click return button',
+        (tester) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -501,9 +637,14 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      expect(find.text('🔄 កំពុងបំពេញការងារក្រៅ (Out on Errands)'), findsOneWidget);
-      expect(find.textContaining('ចេញពី៖ សាខាទី១ - ទួលគោក (Toul Kork)'), findsWidgets);
-      expect(find.textContaining('គោលដៅ៖ ត្រឡប់មក សាខាទី១ - ទួលគោក (Toul Kork) វិញ'), findsOneWidget);
+      expect(find.text('🔄 កំពុងបំពេញការងារក្រៅ (Out on Errands)'),
+          findsOneWidget);
+      expect(find.textContaining('ចេញពី៖ សាខាទី១ - ទួលគោក (Toul Kork)'),
+          findsWidgets);
+      expect(
+          find.textContaining(
+              'គោលដៅ៖ ត្រឡប់មក សាខាទី១ - ទួលគោក (Toul Kork) វិញ'),
+          findsOneWidget);
       expect(find.text('ត្រឡប់មកដល់ហាងវិញ'), findsOneWidget);
 
       // In Round Trip mode, multi-branch checkpoint buttons are not shown
@@ -511,7 +652,9 @@ void main() {
       expect(find.text('ចេញបន្ត (Depart)'), findsNothing);
     });
 
-    testWidgets('BranchMissionEditor allows direct Finish (បញ្ចប់) from top-right action button', (tester) async {
+    testWidgets(
+        'BranchMissionEditor allows direct Finish (បញ្ចប់) from top-right action button',
+        (tester) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -540,11 +683,14 @@ void main() {
 
       // Verify completion sheet opens with destination branch dropdown and selfie for transit
       expect(find.text('បញ្ចប់បេសកកម្ម (Complete Route)'), findsOneWidget);
-      expect(find.text('សាខាបញ្ចប់ (Final Destination Branch) *'), findsOneWidget);
+      expect(
+          find.text('សាខាបញ្ចប់ (Final Destination Branch) *'), findsOneWidget);
       expect(find.text('បញ្ចប់បេសកកម្ម'), findsOneWidget);
     });
 
-    testWidgets('BranchMissionEditor smart finish when arrived reuses arrival selfie without duplicate dropdown or camera', (tester) async {
+    testWidgets(
+        'BranchMissionEditor smart finish when arrived reuses arrival selfie without duplicate dropdown or camera',
+        (tester) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -587,11 +733,14 @@ void main() {
       expect(find.text('បញ្ចប់បេសកកម្មឥឡូវនេះ'), findsOneWidget);
 
       // Verify no duplicate dropdown or duplicate camera button
-      expect(find.text('សាខាបញ្ចប់ (Final Destination Branch) *'), findsNothing);
+      expect(
+          find.text('សាខាបញ្ចប់ (Final Destination Branch) *'), findsNothing);
       expect(find.text('បញ្ចប់បេសកកម្ម'), findsNothing);
     });
 
-    testWidgets('CreateRecordButton hosts DedicatedMissionFloatingButton directly above it', (tester) async {
+    testWidgets(
+        'CreateRecordButton hosts DedicatedMissionFloatingButton directly above it',
+        (tester) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -609,14 +758,17 @@ void main() {
       expect(find.byIcon(Icons.add), findsOneWidget);
     });
 
-    testWidgets('DedicatedMissionFloatingButton renders idle button and opens mission modal', (tester) async {
+    testWidgets(
+        'DedicatedMissionFloatingButton renders idle button and opens mission modal',
+        (tester) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
 
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
-          floatingActionButton: DedicatedMissionFloatingButton(api: DailyRecordsApi()),
+          floatingActionButton:
+              DedicatedMissionFloatingButton(api: DailyRecordsApi()),
         ),
       ));
       await tester.pump();
@@ -632,7 +784,9 @@ void main() {
       expect(find.text('ចាប់ផ្តើមបេសកកម្មតាមសាខា'), findsOneWidget);
     });
 
-    testWidgets('DedicatedMissionFloatingButton renders live tracking pill when mission active', (tester) async {
+    testWidgets(
+        'DedicatedMissionFloatingButton renders live tracking pill when mission active',
+        (tester) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -650,7 +804,8 @@ void main() {
 
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
-          floatingActionButton: DedicatedMissionFloatingButton(api: DailyRecordsApi()),
+          floatingActionButton:
+              DedicatedMissionFloatingButton(api: DailyRecordsApi()),
         ),
       ));
       await tester.pump();

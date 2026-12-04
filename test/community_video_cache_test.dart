@@ -3,9 +3,19 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:cnattendance/features/community/video_cache_io.dart';
+import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  final messenger =
+      TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+  // Use real HTTP for the loopback server in this test suite.
+  HttpOverrides.global = null;
+  const connectivityChannel =
+      MethodChannel('dev.fluttercommunity.plus/connectivity');
+  const connectivityEvents =
+      EventChannel('dev.fluttercommunity.plus/connectivity_status');
   late Directory directory;
   late HttpServer upstream;
   late HttpClient client;
@@ -14,11 +24,23 @@ void main() {
   late Map<String, int> requests;
   late bool broken;
   late bool gzipManifest;
+  late List<String> connections;
   Completer<void>? releaseChunk;
   Completer<void>? firstChunkSent;
   String? blockedVideo;
+  MockStreamHandlerEventSink? networkEvents;
 
   setUp(() async {
+    connections = ['wifi'];
+    messenger.setMockMethodCallHandler(
+        connectivityChannel, (_) async => connections);
+    networkEvents = null;
+    messenger.setMockStreamHandler(
+      connectivityEvents,
+      MockStreamHandler.inline(onListen: (_, events) {
+        networkEvents = events;
+      }),
+    );
     directory = await Directory.systemTemp.createTemp('hrky-video-cache-test');
     requests = {};
     broken = false;
@@ -46,11 +68,14 @@ void main() {
       } else if (name == '144.m3u8') {
         request.response.write(
             '#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\n144_00000.ts\n#EXTINF:2,\n144_00001.ts\n#EXT-X-ENDLIST\n');
-      } else if (name.endsWith('.ts')) {
+      } else if (name.endsWith('.ts') || name.endsWith('.mp4')) {
         if (broken) {
           request.response.statusCode = 503;
         } else {
           request.response.contentLength = 4096;
+          if (name.endsWith('.mp4')) {
+            request.response.headers.contentType = ContentType('video', 'mp4');
+          }
           final value = name.contains('00001') ? 2 : 1;
           if (releaseChunk != null &&
               (blockedVideo == null ||
@@ -77,9 +102,11 @@ void main() {
   });
 
   tearDown(() async {
+    messenger.setMockMethodCallHandler(connectivityChannel, null);
     if (releaseChunk != null && !releaseChunk!.isCompleted)
       releaseChunk!.complete();
     await cache.close();
+    messenger.setMockStreamHandler(connectivityEvents, null);
     client.close(force: true);
     await upstream.close(force: true);
     await directory.delete(recursive: true);
@@ -156,6 +183,67 @@ void main() {
     expect(requests['144_00001.ts'], 1);
   });
 
+  test('a direct upload reports byte progress and serves offline ranges',
+      () async {
+    final upload = source.replace(path: '/storage/community/clip.mp4');
+    final id = cache.videoId(upload);
+    final other = upload.resolve('other.mp4');
+    expect(cache.videoId(other), isNot(id));
+    expect(await cache.playbackUri(upload), upload);
+    expect(requests, isEmpty);
+
+    releaseChunk = Completer<void>();
+    final halfway = Completer<OfflineVideoProgress>();
+    void onProgress() {
+      final status = cache.offlineProgress.value[id];
+      if (status?.completedBytes == 2048 && !halfway.isCompleted) {
+        halfway.complete(status);
+      }
+    }
+
+    cache.offlineProgress.addListener(onProgress);
+    final download = cache.downloadForOffline(upload, title: 'MP4 clip');
+    final progress = await halfway.future.timeout(const Duration(seconds: 5));
+    expect(progress.fraction, .5);
+    expect(progress.hasProgress, isTrue);
+    expect(await cache.playbackUri(upload), upload);
+    releaseChunk!.complete();
+    await download;
+    cache.offlineProgress.removeListener(onProgress);
+
+    await cache.close();
+    await upstream.close(force: true);
+    cache = CommunityVideoCache(directory: directory);
+    final item = (await cache.offlineVideos()).single;
+    expect(item.source, upload);
+    expect(item.ready, isTrue);
+    final local = await cache.playbackUri(item.source);
+    expect(local.path, endsWith('/video.mp4'));
+    expect(await get(local, range: 'bytes=2048-2057', status: 206),
+        List.filled(10, 1));
+    expect(await get(local), List.filled(4096, 1));
+    expect(requests['clip.mp4'], 1);
+    await cache.deleteOfflineVideo(id);
+    expect(await cache.sizeBytes(), 0);
+    expect(await cache.playbackUri(upload), upload);
+  });
+
+  test('a direct automatic download waits for Wi-Fi before transferring',
+      () async {
+    final upload = source.replace(path: '/storage/community/clip.mp4');
+    final id = cache.videoId(upload);
+    connections = ['mobile'];
+    await cache.downloadForOffline(upload, automatic: true);
+    expect(requests, isEmpty);
+    expect(cache.offlineProgress.value[id]?.waitingForWifi, isTrue);
+
+    connections = ['wifi'];
+    await cache.downloadForOffline(upload, automatic: true);
+    expect(cache.offlineProgress.value[id]?.ready, isTrue);
+    expect(requests['clip.mp4'], 1);
+    expect(await cache.playbackUri(upload), isNot(upload));
+  });
+
   test('automatic downloads queue and a queued video can be removed', () async {
     releaseChunk = Completer<void>();
     firstChunkSent = Completer<void>();
@@ -194,6 +282,161 @@ void main() {
     broken = false;
     await cache.downloadForOffline(source, automatic: true);
     expect((await cache.offlineVideos()).single.ready, isTrue);
+    expect(requests['master.m3u8'], 1);
+  });
+
+  test('only manual downloads start over mobile data', () async {
+    connections = ['mobile'];
+    await cache.downloadForOffline(source, automatic: true);
+    expect(requests, isEmpty);
+    expect(cache.offlineProgress.value[cache.videoId(source)]?.waitingForWifi,
+        isTrue);
+
+    await cache.downloadForOffline(source);
+    expect(cache.offlineProgress.value[cache.videoId(source)]?.ready, isTrue);
+    expect(requests['144_00001.ts'], 1);
+  });
+
+  test('automatic downloads stop requesting segments after Wi-Fi drops',
+      () async {
+    releaseChunk = Completer<void>();
+    firstChunkSent = Completer<void>();
+    final download = cache.downloadForOffline(source, automatic: true);
+    await firstChunkSent!.future.timeout(const Duration(seconds: 5));
+
+    connections = ['mobile'];
+    releaseChunk!.complete();
+    await download;
+
+    expect(requests['144_00000.ts'], 1);
+    expect(requests['144_00001.ts'], isNull);
+    expect(cache.offlineProgress.value[cache.videoId(source)]?.ready, isFalse);
+
+    final ready = Completer<void>();
+    final id = cache.videoId(source);
+    void onProgress() {
+      if (cache.offlineProgress.value[id]?.ready == true &&
+          !ready.isCompleted) {
+        ready.complete();
+      }
+    }
+
+    cache.offlineProgress.addListener(onProgress);
+    addTearDown(() => cache.offlineProgress.removeListener(onProgress));
+    connections = ['wifi'];
+    networkEvents!.success(connections);
+    await ready.future.timeout(const Duration(seconds: 5));
+    expect(requests['144_00000.ts'], 1);
+    expect(requests['144_00001.ts'], 1);
+    expect(cache.offlineProgress.value[cache.videoId(source)]?.ready, isTrue);
+  });
+
+  test('a Wi-Fi download waiting on mobile survives a cache restart', () async {
+    connections = ['mobile'];
+    await cache.downloadForOffline(source,
+        automatic: true, title: 'Waiting clip');
+    await cache.close();
+    cache = CommunityVideoCache(directory: directory);
+    final id = cache.videoId(source);
+    expect((await cache.offlineVideos()).single.title, 'Waiting clip');
+    expect(cache.offlineProgress.value[id]?.waitingForWifi, isTrue);
+    expect(requests, isEmpty);
+
+    final ready = Completer<void>();
+    void onProgress() {
+      if (cache.offlineProgress.value[id]?.ready == true &&
+          !ready.isCompleted) {
+        ready.complete();
+      }
+    }
+
+    cache.offlineProgress.addListener(onProgress);
+    addTearDown(() => cache.offlineProgress.removeListener(onProgress));
+    connections = ['wifi'];
+    networkEvents!.success(connections);
+    await ready.future.timeout(const Duration(seconds: 5));
+    expect(requests['144_00001.ts'], 1);
+  });
+
+  test('a missing cached segment clears Ready offline and permits repair',
+      () async {
+    await cache.downloadForOffline(source);
+    await cache.close();
+    final segment = source.resolve('144_00001.ts');
+    final name = sha256.convert(utf8.encode(segment.toString()));
+    await File('${directory.path}/$name.cache').delete();
+    cache = CommunityVideoCache(directory: directory);
+    await cache.playbackUri(source);
+
+    final id = cache.videoId(source);
+    expect(cache.offlineProgress.value[id]?.ready, isFalse);
+    expect((await cache.offlineVideos()).single.ready, isFalse);
+    expect(requests['144_00001.ts'], 1);
+
+    await cache.downloadForOffline(source);
+    expect(cache.offlineProgress.value[id]?.ready, isTrue);
+    expect(requests['144_00000.ts'], 1);
+    expect(requests['144_00001.ts'], 2);
+  });
+
+  test('the automatic cache evicts the least recently played automatic video',
+      () async {
+    await cache.close();
+    cache = CommunityVideoCache(directory: directory, maxAutomaticBytes: 17000);
+    final manual =
+        source.replace(path: '/storage/video-streams/v2/manual/master.m3u8');
+    final older =
+        source.replace(path: '/storage/video-streams/v2/older/master.m3u8');
+    final newest =
+        source.replace(path: '/storage/video-streams/v2/newest/master.m3u8');
+    await cache.downloadForOffline(manual);
+    await cache.downloadForOffline(source, automatic: true);
+    await cache.downloadForOffline(older, automatic: true);
+
+    // Reopen the cache to check that download ownership survives a restart.
+    await cache.close();
+    cache = CommunityVideoCache(directory: directory, maxAutomaticBytes: 17000);
+    await cache.downloadForOffline(source, automatic: true);
+    await cache.downloadForOffline(newest, automatic: true);
+
+    final records = await cache.offlineVideos();
+    expect(records.map((video) => video.source),
+        unorderedEquals([source, manual, newest]));
+    expect(records.every((video) => video.ready), isTrue);
+    expect(
+        records
+            .where((video) => video.source != manual)
+            .fold<int>(0, (bytes, video) => bytes + video.bytes),
+        lessThanOrEqualTo(17000));
+  });
+
+  test('a video larger than the automatic budget can still be saved manually',
+      () async {
+    await cache.close();
+    cache = CommunityVideoCache(directory: directory, maxAutomaticBytes: 5000);
+    await cache.downloadForOffline(source, automatic: true);
+    expect(cache.offlineProgress.value[cache.videoId(source)]?.ready, isFalse);
+    expect(await cache.sizeBytes(), 0);
+
+    await cache.downloadForOffline(source);
+    expect((await cache.offlineVideos()).single.ready, isTrue);
+  });
+
+  test('a manual tap can proceed during an automatic Wi-Fi check', () async {
+    final checkStarted = Completer<void>();
+    final connection = Completer<List<String>>();
+    messenger.setMockMethodCallHandler(connectivityChannel, (_) {
+      checkStarted.complete();
+      return connection.future;
+    });
+
+    final automatic = cache.downloadForOffline(source, automatic: true);
+    await checkStarted.future.timeout(const Duration(seconds: 5));
+    final manual = cache.downloadForOffline(source);
+    connection.complete(['mobile']);
+    await Future.wait([automatic, manual]);
+
+    expect(cache.offlineProgress.value[cache.videoId(source)]?.ready, isTrue);
     expect(requests['master.m3u8'], 1);
   });
 

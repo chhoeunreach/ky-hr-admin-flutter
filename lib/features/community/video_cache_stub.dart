@@ -6,20 +6,31 @@ class OfflineVideoProgress {
     this.ready = false,
     this.completedSegments = 0,
     this.totalSegments = 0,
+    this.completedBytes = 0,
+    this.totalBytes = 0,
     this.failed = false,
+    this.waitingForWifi = false,
   });
 
   final bool downloading;
   final bool ready;
   final int completedSegments;
   final int totalSegments;
+  final int completedBytes;
+  final int totalBytes;
   final bool failed;
+  final bool waitingForWifi;
 
-  double get fraction => ready
-      ? 1
-      : totalSegments == 0
-          ? 0
-          : (completedSegments / totalSegments).clamp(0.0, 1.0);
+  bool get hasProgress => totalBytes > 0 || totalSegments > 0;
+
+  double get fraction {
+    if (ready) return 1;
+    if (totalBytes > 0) return (completedBytes / totalBytes).clamp(0.0, 1.0);
+    if (totalSegments > 0) {
+      return (completedSegments / totalSegments).clamp(0.0, 1.0);
+    }
+    return 0;
+  }
 }
 
 class OfflineVideoRecord {

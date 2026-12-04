@@ -3,11 +3,9 @@ import 'package:cnattendance/screen/general/generalscreen.dart';
 import 'package:cnattendance/model/notification.dart' as app_notification;
 import 'package:cnattendance/provider/notificationcontroller.dart';
 import 'package:cnattendance/screen/profile/notice_detail_screen.dart';
-import 'package:cnattendance/widget/buttonborder.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:text_sizer_plus/text_sizer_plus.dart';
-import 'package:cnattendance/core/theme/app_colors.dart';
 
 class NotificationCard extends StatelessWidget {
   final app_notification.Notification notification;
@@ -17,12 +15,26 @@ class NotificationCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = Get.find<NotificationController>();
+    final colors = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Card(
-      shape: ButtonBorder(),
-      elevation: 0,
-      color: notification.isRead ? AppColors.white12 : AppColors.white24,
+      margin: const EdgeInsets.only(bottom: 10),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(
+          color: notification.isRead
+              ? colors.outlineVariant.withValues(alpha: .65)
+              : colors.primary.withValues(alpha: .45),
+        ),
+      ),
+      elevation: isDark ? 0 : 1,
+      shadowColor: colors.shadow,
+      color: notification.isRead
+          ? colors.surface
+          : colors.primary.withValues(alpha: isDark ? .16 : .07),
       child: InkWell(
+        borderRadius: BorderRadius.circular(18),
         onTap: () async {
           await controller.markNotificationAsRead(notification);
           final type = notification.type.trim().toLowerCase();
@@ -61,36 +73,50 @@ class NotificationCard extends StatelessWidget {
           });
         },
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 5),
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Padding(
-                padding: const EdgeInsets.all(5),
-                child: Card(
-                  shape: ButtonBorder(),
-                  elevation: 0,
-                  color: AppColors.blueAccent,
-                  child: Container(
-                    width: 60,
-                    height: 60,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          notification.day,
-                          style:
-                              TextStyle(color: AppColors.white, fontSize: 20),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 5),
-                          child: TextSizerPlus(notification.month,
-                              maxLines: 1,
-                              style: TextStyle(color: AppColors.white)),
-                        ),
-                      ],
-                    ),
+              Container(
+                width: 62,
+                height: 62,
+                margin: const EdgeInsets.all(5),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      colors.primary,
+                      colors.primary.withValues(alpha: .82),
+                    ],
                   ),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      notification.day,
+                      style: TextStyle(
+                        color: colors.onPrimary,
+                        fontSize: 20,
+                        height: 1.05,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 5),
+                      child: TextSizerPlus(
+                        notification.month,
+                        maxLines: 1,
+                        style: TextStyle(
+                          color: colors.onPrimary.withValues(alpha: .88),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               Expanded(
@@ -104,22 +130,44 @@ class NotificationCard extends StatelessWidget {
                         maxLines: 1,
                         softWrap: true,
                         notification.title,
-                        style: TextStyle(color: AppColors.white, fontSize: 18),
+                        style: TextStyle(
+                          color: colors.onSurface,
+                          fontSize: 15,
+                          fontWeight: notification.isRead
+                              ? FontWeight.w600
+                              : FontWeight.w700,
+                        ),
                       ),
-                      SizedBox(
-                        height: 5,
+                      const SizedBox(
+                        height: 6,
                       ),
                       Text(
                         overflow: TextOverflow.ellipsis,
                         maxLines: 2,
                         softWrap: true,
                         notification.description,
-                        style: TextStyle(color: AppColors.white, fontSize: 12),
+                        style: TextStyle(
+                          color: colors.onSurface.withValues(alpha: .70),
+                          fontSize: 13,
+                          height: 1.3,
+                        ),
                       ),
                     ],
                   ),
                 ),
-              )
+              ),
+              if (!notification.isRead)
+                Padding(
+                  padding: const EdgeInsets.only(right: 10, top: 12),
+                  child: Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: colors.primary,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),

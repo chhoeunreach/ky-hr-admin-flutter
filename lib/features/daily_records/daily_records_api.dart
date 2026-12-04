@@ -33,6 +33,21 @@ class DailyRecordsApi {
   Future<RecordData> get(String path, [Map<String, String>? query]) async =>
       _decode(await _request(path, query: query));
 
+  Future<void> appendBranchRouteTrackPoint(
+    String routeId,
+    RecordData point,
+  ) =>
+      appendBranchRouteTrackPoints(routeId, [point]);
+
+  Future<void> appendBranchRouteTrackPoints(
+    String routeId,
+    List<RecordData> points,
+  ) async {
+    await post('work-records/branch-routes/$routeId/track-points', {
+      'points': points,
+    });
+  }
+
   Future<RecordData> post(
     String path,
     RecordData fields, {
