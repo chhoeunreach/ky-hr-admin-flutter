@@ -7,6 +7,7 @@ class Chat {
   final String type;
   final String mediaUrl;
   final String mediaPath;
+  final List<String> seenBy;
   final int? mediaWidth;
   final int? mediaHeight;
   final int? durationSeconds;
@@ -25,6 +26,7 @@ class Chat {
     this.type = "text",
     this.mediaUrl = "",
     this.mediaPath = "",
+    this.seenBy = const [],
     this.mediaWidth,
     this.mediaHeight,
     this.durationSeconds,
@@ -50,6 +52,9 @@ class Chat {
       type: data["type"]?.toString() ?? "text",
       mediaUrl: data["media_url"]?.toString() ?? "",
       mediaPath: data["media_path"]?.toString() ?? "",
+      seenBy: (data["seen_by"] as List? ?? const [])
+          .map((value) => value.toString().trim().toLowerCase())
+          .toList(growable: false),
       mediaWidth: _readInt(data["media_width"]),
       mediaHeight: _readInt(data["media_height"]),
       durationSeconds: _readInt(data["duration_seconds"]),

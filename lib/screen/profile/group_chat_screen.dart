@@ -839,9 +839,26 @@ class _MessageBubble extends StatelessWidget {
                                 ),
                               if (isMe) ...[
                                 const SizedBox(width: 4),
-                                Icon(Icons.check,
-                                    size: 14,
-                                    color: Colors.white.withValues(alpha: .72)),
+                                Icon(
+                                  message.readBy.isNotEmpty
+                                      ? Icons.done_all_rounded
+                                      : Icons.check_rounded,
+                                  size: 14,
+                                  color: message.readBy.isNotEmpty
+                                      ? const Color(0xFF9BE7FF)
+                                      : Colors.white.withValues(alpha: .72),
+                                ),
+                                const SizedBox(width: 2),
+                                Text(
+                                  message.readBy.isNotEmpty ? 'Seen' : 'Sent',
+                                  style: TextStyle(
+                                    color: message.readBy.isNotEmpty
+                                        ? const Color(0xFF9BE7FF)
+                                        : Colors.white.withValues(alpha: .72),
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
                               ],
                               if (message.isEdited && !message.isDeleted) ...[
                                 const SizedBox(width: 5),
@@ -855,6 +872,22 @@ class _MessageBubble extends StatelessWidget {
                               ],
                             ],
                           ),
+                          if (isMe &&
+                              message.readBy.isNotEmpty &&
+                              !message.isDeleted)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(
+                                _seenByLabel(message),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: .78),
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -899,6 +932,18 @@ class _MessageBubble extends StatelessWidget {
     } catch (_) {
       return '';
     }
+  }
+
+  String _seenByLabel(GroupChatMessage message) {
+    final names = message.readByNames;
+    if (names.isEmpty) {
+      return 'Seen by ${message.readBy.length} ${message.readBy.length == 1 ? 'member' : 'members'}';
+    }
+    final visibleNames = names.take(2).join(', ');
+    final remaining = names.length - 2;
+    return remaining > 0
+        ? 'Seen by $visibleNames +$remaining'
+        : 'Seen by $visibleNames';
   }
 }
 

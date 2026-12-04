@@ -102,6 +102,7 @@ class ChatController extends GetxController {
         "message": base64.encode(utf8.encode(message)),
         "type": "text",
         "media_url": "",
+        "seen_by": <String>[],
         "sender": senderUsername,
         if (senderName != null) "sender_name": senderName,
         "reciever": hostUsername,
@@ -322,6 +323,7 @@ class ChatController extends GetxController {
         "message": "",
         "type": "location",
         "media_url": mapsUrl,
+        "seen_by": <String>[],
         "latitude": latitude,
         "longitude": longitude,
         "sender": senderUsername,
@@ -365,6 +367,7 @@ class ChatController extends GetxController {
       "message": "",
       "type": type,
       "media_url": upload.url,
+      "seen_by": <String>[],
       "media_path": upload.path,
       "media_width": upload.width,
       "media_height": upload.height,
@@ -462,6 +465,7 @@ class ChatController extends GetxController {
 
         chatDb.sort((a, b) => a.dateTime.compareTo(b.dateTime));
         chatList.value = chatDb;
+        unawaited(_markIncomingMessagesSeen(event.docs));
 
         Future.delayed(Duration(milliseconds: 500)).then((_) {
           if (!scrollController.hasClients) {
@@ -478,6 +482,39 @@ class ChatController extends GetxController {
         if (kDebugMode) debugPrint("Listen failed: $error");
       },
     );
+  }
+
+  Future<void> _markIncomingMessagesSeen(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+  ) async {
+    final username = currentUsername.trim();
+    if (username.isEmpty || docs.isEmpty) return;
+
+    final pending = docs.where((doc) {
+      final data = doc.data();
+      if ((data['sender']?.toString().trim().toLowerCase() ?? '') ==
+          username.toLowerCase()) return false;
+      final seenBy = data['seen_by'];
+      return seenBy is! List ||
+          !seenBy
+              .map((value) => value.toString().trim().toLowerCase())
+              .contains(username.toLowerCase());
+    }).toList(growable: false);
+
+    for (var start = 0; start < pending.length; start += 450) {
+      final batch = FirebaseFirestore.instance.batch();
+      for (final doc in pending.skip(start).take(450)) {
+        batch.update(doc.reference, {
+          'seen_by': FieldValue.arrayUnion([username]),
+        });
+      }
+      try {
+        await batch.commit();
+      } catch (error) {
+        if (kDebugMode) debugPrint('Unable to mark chat messages seen: $error');
+        return;
+      }
+    }
   }
 
   bool canModifyMessage(Chat message) {
@@ -578,18 +615,22 @@ class ChatController extends GetxController {
       "media_url": mediaUrl,
     };
 
-    var response = await KyHttp.postWithClient(client, uri, headers: headers, body: body);
+    var response =
+        await KyHttp.postWithClient(client, uri, headers: headers, body: body);
 
     var responseData = _decodeResponseBody(response.body);
     var responseMessage = responseData['message']?.toString() ?? "";
 
     if (response.statusCode != 200 &&
         _isReservedMessageTypeError(responseMessage)) {
-      if (kDebugMode) debugPrint("Push retry without reserved message_type: $responseMessage");
+      if (kDebugMode)
+        debugPrint(
+            "Push retry without reserved message_type: $responseMessage");
       final retryBody = Map<String, String>.from(body)
         ..remove("message_type")
         ..["chat_message_type"] = messageType;
-      response = await KyHttp.postWithClient(client, uri, headers: headers, body: retryBody);
+      response = await KyHttp.postWithClient(client, uri,
+          headers: headers, body: retryBody);
       responseData = _decodeResponseBody(response.body);
       responseMessage = responseData['message']?.toString() ?? "";
     }

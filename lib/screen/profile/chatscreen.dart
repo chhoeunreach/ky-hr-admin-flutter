@@ -53,7 +53,7 @@ class ChatScreen extends StatelessWidget {
         errorWidget: Container(
           width: size,
           height: size,
-        decoration: BoxDecoration(
+          decoration: BoxDecoration(
             color: colors.dateChip,
             shape: BoxShape.circle,
           ),
@@ -182,8 +182,7 @@ class ChatScreen extends StatelessWidget {
         ));
   }
 
-  Widget _buildDateSeparator(
-      DateTime dateTime, _PersonalChatPalette colors) {
+  Widget _buildDateSeparator(DateTime dateTime, _PersonalChatPalette colors) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 18),
       child: Center(
@@ -365,7 +364,9 @@ class ChatScreen extends StatelessWidget {
             child: Text(
               'Edited',
               style: TextStyle(
-                color: isIncoming ? colors.muted : colors.outgoingInk.withValues(alpha: .72),
+                color: isIncoming
+                    ? colors.muted
+                    : colors.outgoingInk.withValues(alpha: .72),
                 fontSize: 11,
               ),
             ),
@@ -429,8 +430,7 @@ class ChatScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildMessageRow(
-      BuildContext context, ChatController model, int index,
+  Widget _buildMessageRow(BuildContext context, ChatController model, int index,
       _PersonalChatPalette colors) {
     final message = model.chatList[index];
     final isIncoming = message.sender == model.hostUsername;
@@ -466,14 +466,40 @@ class ChatScreen extends StatelessWidget {
                 const SizedBox(width: 6),
               ],
               Flexible(
-                child: GestureDetector(
-                  onLongPress: () => _showMessageActions(model, message),
-                  child: _buildMessageBubble(
-                    context: context,
-                    message: message,
-                    isIncoming: isIncoming,
-                    colors: colors,
-                  ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: isIncoming
+                      ? CrossAxisAlignment.start
+                      : CrossAxisAlignment.end,
+                  children: [
+                    GestureDetector(
+                      onLongPress: () => _showMessageActions(model, message),
+                      child: _buildMessageBubble(
+                        context: context,
+                        message: message,
+                        isIncoming: isIncoming,
+                        colors: colors,
+                      ),
+                    ),
+                    if (!isIncoming && !message.isDeleted)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3, right: 5),
+                        child: Text(
+                          message.seenBy.contains(
+                                  model.hostUsername.trim().toLowerCase())
+                              ? 'Seen'
+                              : 'Sent',
+                          style: TextStyle(
+                            color: message.seenBy.contains(
+                                    model.hostUsername.trim().toLowerCase())
+                                ? colors.accent
+                                : colors.muted,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
               if (isIncoming) const SizedBox(width: 34),
@@ -500,11 +526,11 @@ class ChatScreen extends StatelessWidget {
                 path: model.backgroundPath.value,
                 colors: colors,
                 child: ListView.builder(
-                    controller: model.scrollController,
-                    padding: const EdgeInsets.only(top: 10, bottom: 12),
-                    itemCount: model.chatList.length,
-                    itemBuilder: (context, index) =>
-                        _buildMessageRow(context, model, index, colors),
+                  controller: model.scrollController,
+                  padding: const EdgeInsets.only(top: 10, bottom: 12),
+                  itemCount: model.chatList.length,
+                  itemBuilder: (context, index) =>
+                      _buildMessageRow(context, model, index, colors),
                 ),
               ),
             ),
@@ -692,7 +718,9 @@ class _ChatActionSheet extends StatelessWidget {
       child: Container(
         decoration: BoxDecoration(
           color: Theme.of(context).colorScheme.surface,
-          border: Border(top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant)),
+          border: Border(
+              top: BorderSide(
+                  color: Theme.of(context).colorScheme.outlineVariant)),
           borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
         ),
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),

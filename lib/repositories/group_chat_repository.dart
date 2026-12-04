@@ -74,7 +74,8 @@ class GroupChatRepository {
       }
     }
     if (avatarFile != null) {
-      request.files.add(await http.MultipartFile.fromPath('avatar', avatarFile.path));
+      request.files
+          .add(await http.MultipartFile.fromPath('avatar', avatarFile.path));
     }
 
     final streamedResponse = await KyHttp.sendMultipart(request);
@@ -99,7 +100,8 @@ class GroupChatRepository {
     final request = http.MultipartRequest('POST', uri);
     request.headers['Accept'] = 'application/json; charset=UTF-8';
     request.headers['Authorization'] = 'Bearer $token';
-    request.files.add(await http.MultipartFile.fromPath('avatar', avatarFile.path));
+    request.files
+        .add(await http.MultipartFile.fromPath('avatar', avatarFile.path));
 
     final streamedResponse = await KyHttp.sendMultipart(request);
     final response = await http.Response.fromStream(streamedResponse);
@@ -129,7 +131,8 @@ class GroupChatRepository {
     final uri = Uri.parse('$appUrl${Constant.GROUP_CHAT}/$groupId');
 
     final client = LoggingMiddleware(http.Client());
-    final response = await KyHttp.deleteWithClient(client, uri, headers: await _headers());
+    final response =
+        await KyHttp.deleteWithClient(client, uri, headers: await _headers());
     _checkResponse(response);
   }
 
@@ -148,7 +151,8 @@ class GroupChatRepository {
         Uri.parse('$appUrl${Constant.GROUP_CHAT}/$groupId/members/$userId');
 
     final client = LoggingMiddleware(http.Client());
-    final response = await KyHttp.deleteWithClient(client, uri, headers: await _headers());
+    final response =
+        await KyHttp.deleteWithClient(client, uri, headers: await _headers());
     _checkResponse(response);
   }
 
@@ -189,6 +193,19 @@ class GroupChatRepository {
     throw _errorMessage(data);
   }
 
+  Future<void> markMessagesRead(int groupId, List<int> messageIds) async {
+    if (messageIds.isEmpty) return;
+    final ids = messageIds.toSet().toList(growable: false);
+    for (var start = 0; start < ids.length; start += 450) {
+      final response = await _connect.postResponseRaw(
+        '${Constant.GROUP_CHAT}/$groupId/messages/read',
+        await _headers(),
+        {'message_ids': ids.skip(start).take(450).toList()},
+      );
+      _checkResponse(response);
+    }
+  }
+
   Future<GroupChatMessage> sendMessage(int groupId, String text) async {
     final response = await _connect.postResponse(
       '${Constant.GROUP_CHAT}/$groupId/messages',
@@ -214,7 +231,8 @@ class GroupChatRepository {
         Uri.parse('$appUrl${Constant.GROUP_CHAT}/$groupId/messages/$messageId');
 
     final client = LoggingMiddleware(http.Client());
-    final response = await KyHttp.deleteWithClient(client, uri, headers: await _headers());
+    final response =
+        await KyHttp.deleteWithClient(client, uri, headers: await _headers());
     return _processSingleMessage(response);
   }
 

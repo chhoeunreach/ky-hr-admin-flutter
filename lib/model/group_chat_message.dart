@@ -16,6 +16,8 @@ class GroupChatMessage {
   final double? longitude;
   final String? mapUrl;
   final String? createdAt;
+  final List<int> readBy;
+  final List<String> readByNames;
   final bool isEdited;
   final bool isDeleted;
   final String? editedAt;
@@ -39,6 +41,8 @@ class GroupChatMessage {
     this.longitude,
     this.mapUrl,
     this.createdAt,
+    this.readBy = const [],
+    this.readByNames = const [],
     this.isEdited = false,
     this.isDeleted = false,
     this.editedAt,
@@ -60,14 +64,23 @@ class GroupChatMessage {
             : (rawType == 'photo' ? 'image' : rawType));
 
     return GroupChatMessage(
-      id: json['id'] is int ? json['id'] : int.tryParse(json['id'].toString()) ?? 0,
-      groupChatId: json['group_chat_id'] is int ? json['group_chat_id'] : int.tryParse(json['group_chat_id'].toString()) ?? 0,
-      senderId: json['sender_id'] is int ? json['sender_id'] : int.tryParse(json['sender_id'].toString()) ?? 0,
+      id: json['id'] is int
+          ? json['id']
+          : int.tryParse(json['id'].toString()) ?? 0,
+      groupChatId: json['group_chat_id'] is int
+          ? json['group_chat_id']
+          : int.tryParse(json['group_chat_id'].toString()) ?? 0,
+      senderId: json['sender_id'] is int
+          ? json['sender_id']
+          : int.tryParse(json['sender_id'].toString()) ?? 0,
       senderName: json['sender_name'] ?? json['name'] ?? '',
       senderAvatar: json['sender_avatar'] ?? json['avatar'],
       messageType: normalizedType,
       message: json['message'] ?? json['text'] ?? json['body'],
-      mediaUrl: json['media_url'] ?? json['url'] ?? json['file_url'] ?? json['attachment_url'],
+      mediaUrl: json['media_url'] ??
+          json['url'] ??
+          json['file_url'] ??
+          json['attachment_url'],
       mediaPath: json['media_path'] ?? json['path'] ?? json['attachment_path'],
       fileName: json['file_name'] ?? json['filename'] ?? json['name'],
       mediaWidth: json['media_width'] is int
@@ -107,8 +120,21 @@ class GroupChatMessage {
                   : double.tryParse(json['lng']?.toString() ?? ''))),
       mapUrl: json['map_url'] ?? json['maps_url'],
       createdAt: json['created_at']?.toString(),
-      isEdited: json['is_edited'] == true || json['is_edited'] == 1 || json['is_edited'] == '1',
-      isDeleted: json['is_deleted'] == true || json['is_deleted'] == 1 || json['is_deleted'] == '1',
+      readBy: (json['read_by'] as List? ?? const [])
+          .map((value) =>
+              value is int ? value : int.tryParse(value.toString()) ?? 0)
+          .where((value) => value > 0)
+          .toList(growable: false),
+      readByNames: (json['read_by_names'] as List? ?? const [])
+          .map((value) => value.toString())
+          .where((value) => value.trim().isNotEmpty)
+          .toList(growable: false),
+      isEdited: json['is_edited'] == true ||
+          json['is_edited'] == 1 ||
+          json['is_edited'] == '1',
+      isDeleted: json['is_deleted'] == true ||
+          json['is_deleted'] == 1 ||
+          json['is_deleted'] == '1',
       editedAt: json['edited_at']?.toString(),
       deletedAt: json['deleted_at']?.toString(),
     );

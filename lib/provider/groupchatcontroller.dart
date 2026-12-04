@@ -18,7 +18,9 @@ class GroupChatController extends GetxController {
   final GroupChatRepository _repository = GroupChatRepository();
   final VoiceRecorderService _voiceRecorderService = VoiceRecorderService();
   Timer? _recordingTimer;
+  Timer? _messagesRefreshTimer;
   VoiceRecordingResult? _pendingVoiceRecording;
+  bool _refreshingMessages = false;
 
   final chatController = TextEditingController();
   final scrollController = ScrollController();
@@ -83,9 +85,16 @@ class GroupChatController extends GetxController {
     try {
       isLoading.value = true;
       currentGroupId.value = groupId;
+      if (currentUserId.value <= 0) await loadCurrentUser();
       await loadBackground(groupId);
       final messages = await _repository.getMessages(groupId);
       chatMessages.value = messages;
+      await _markIncomingMessagesRead(groupId, messages);
+      _messagesRefreshTimer?.cancel();
+      _messagesRefreshTimer = Timer.periodic(
+        const Duration(seconds: 10),
+        (_) => _refreshMessages(groupId),
+      );
       await ChatBadgeController.ensureRegistered()
           .setActiveConversation('group_$groupId');
       _scrollToBottom();
@@ -93,6 +102,40 @@ class GroupChatController extends GetxController {
       showToast(e.toString());
     } finally {
       isLoading.value = false;
+    }
+  }
+
+  Future<void> _refreshMessages(int groupId) async {
+    if (_refreshingMessages || currentGroupId.value != groupId) return;
+    _refreshingMessages = true;
+    try {
+      final messages = await _repository.getMessages(groupId);
+      if (currentGroupId.value != groupId) return;
+      chatMessages.value = messages;
+      await _markIncomingMessagesRead(groupId, messages);
+    } catch (_) {
+      // The next scheduled refresh will retry without interrupting the chat.
+    } finally {
+      _refreshingMessages = false;
+    }
+  }
+
+  Future<void> _markIncomingMessagesRead(
+    int groupId,
+    List<GroupChatMessage> messages,
+  ) async {
+    final unreadIds = messages
+        .where((message) =>
+            message.senderId != currentUserId.value &&
+            !message.readBy.contains(currentUserId.value))
+        .map((message) => message.id)
+        .where((id) => id > 0)
+        .toList(growable: false);
+    if (unreadIds.isEmpty) return;
+    try {
+      await _repository.markMessagesRead(groupId, unreadIds);
+    } catch (_) {
+      // Preserve chat usability and retry on the next refresh.
     }
   }
 
@@ -366,7 +409,8 @@ class GroupChatController extends GetxController {
     final createdAt = message.createdAt;
     if (createdAt == null) return false;
     try {
-      return DateTime.now().difference(DateTime.parse(createdAt)).inMinutes < 15;
+      return DateTime.now().difference(DateTime.parse(createdAt)).inMinutes <
+          15;
     } catch (_) {
       return false;
     }
@@ -482,9 +526,11 @@ class GroupChatController extends GetxController {
     }
   }
 
-  Future<void> updateGroupInfo(int groupId, {String? name, String? description}) async {
+  Future<void> updateGroupInfo(int groupId,
+      {String? name, String? description}) async {
     try {
-      await _repository.updateGroup(groupId, name: name, description: description);
+      await _repository.updateGroup(groupId,
+          name: name, description: description);
       await loadGroupDetail(groupId);
       showToast('Group updated');
     } catch (e) {
@@ -549,6 +595,7 @@ class GroupChatController extends GetxController {
   @override
   void onClose() {
     _stopRecordingTimer();
+    _messagesRefreshTimer?.cancel();
     if (isRecording.value) {
       _voiceRecorderService.cancel();
     }
