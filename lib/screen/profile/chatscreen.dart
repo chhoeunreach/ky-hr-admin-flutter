@@ -6,6 +6,7 @@ import 'package:cnattendance/screen/profile/employeedetailscreen.dart';
 import 'package:cnattendance/widget/chat/chat_composer_widget.dart';
 import 'package:cnattendance/widget/chat/chat_file_bubble.dart';
 import 'package:cnattendance/widget/chat/chat_image_bubble.dart';
+import 'package:cnattendance/widget/chat/chat_message_text.dart';
 import 'package:cnattendance/widget/chat/chat_location_bubble.dart';
 import 'package:cnattendance/widget/chat/chat_voice_bubble.dart';
 import 'package:flutter/material.dart';
@@ -348,14 +349,15 @@ class ChatScreen extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          message.message,
+        ChatMessageText(
+          text: message.message,
           style: TextStyle(
             color: isIncoming ? colors.incomingInk : colors.outgoingInk,
             fontSize: 16,
             height: 1.28,
             fontWeight: FontWeight.w500,
           ),
+          linkColor: isIncoming ? colors.accent : const Color(0xFFBFE3FF),
         ),
         if (message.isEdited)
           Padding(

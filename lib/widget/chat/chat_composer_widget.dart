@@ -43,9 +43,8 @@ class _MessageControls extends StatelessWidget {
     return Obx(
       () => Row(
         children: [
-          _ComposerIconButton(
-            icon: Icons.attach_file_rounded,
-            onPressed: model.isUploading.value ? null : model.pickAndSendFile,
+          _ComposerAttachmentMenu(
+            model: model,
             color: colors.primary,
             backgroundColor:
                 dark ? const Color(0xFF24344A) : const Color(0xFFEAF0F7),
@@ -142,6 +141,69 @@ class _MessageControls extends StatelessWidget {
                   },
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ComposerAttachmentMenu extends StatelessWidget {
+  final ChatController model;
+  final Color color;
+  final Color backgroundColor;
+
+  const _ComposerAttachmentMenu({
+    required this.model,
+    required this.color,
+    required this.backgroundColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<String>(
+      tooltip: 'Attachments',
+      enabled: !model.isUploading.value,
+      color: Theme.of(context).colorScheme.surface,
+      onSelected: (action) {
+        if (action == 'file') {
+          model.pickAndSendFile();
+        } else if (action == 'tracking') {
+          model.sendActiveTrackingLink();
+        }
+      },
+      itemBuilder: (context) => const [
+        PopupMenuItem(
+          value: 'file',
+          child: ListTile(
+            dense: true,
+            leading: Icon(Icons.insert_drive_file_outlined),
+            title: Text('File'),
+          ),
+        ),
+        PopupMenuItem(
+          value: 'tracking',
+          child: ListTile(
+            dense: true,
+            leading: Icon(Icons.local_shipping_outlined),
+            title: Text('Live tracking link'),
+          ),
+        ),
+      ],
+      child: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: model.isUploading.value
+              ? backgroundColor.withValues(alpha: .65)
+              : backgroundColor,
+          shape: BoxShape.circle,
+        ),
+        child: Icon(
+          Icons.attach_file_rounded,
+          color: model.isUploading.value
+              ? color.withValues(alpha: .45)
+              : color,
+          size: 22,
+        ),
       ),
     );
   }

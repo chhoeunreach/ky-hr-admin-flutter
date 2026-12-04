@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:cnattendance/data/source/datastore/preferences.dart';
+import 'package:cnattendance/features/delivery/delivery_api.dart';
 import 'package:cnattendance/model/group_chat.dart';
 import 'package:cnattendance/model/group_chat_detail.dart';
 import 'package:cnattendance/model/group_chat_message.dart';
@@ -106,6 +107,34 @@ class GroupChatController extends GetxController {
     } catch (e) {
       showToast(e.toString());
     } finally {
+      isSending.value = false;
+    }
+  }
+
+  Future<void> sendActiveTrackingLink(int groupId) async {
+    if (isSending.value) return;
+    final draft = chatController.value;
+    try {
+      isSending.value = true;
+      final delivery = await DeliveryApi().getActiveDelivery();
+      final trackingUrl = delivery?.trackingUrl?.trim() ?? '';
+      if (trackingUrl.isEmpty) {
+        showToast('No active delivery tracking link is available.');
+        return;
+      }
+      final label = delivery!.trackingCode.trim().isEmpty
+          ? 'Live delivery tracking'
+          : 'Live delivery tracking (${delivery.trackingCode})';
+      final message = await _repository.sendMessage(
+        groupId,
+        '$label:\n$trackingUrl',
+      );
+      chatMessages.add(message);
+      _scrollToBottom();
+    } catch (error) {
+      showToast('Unable to get the active tracking link: $error');
+    } finally {
+      chatController.value = draft;
       isSending.value = false;
     }
   }

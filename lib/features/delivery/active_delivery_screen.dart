@@ -8,6 +8,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -17,6 +18,7 @@ import 'package:cnattendance/services/database_helper.dart';
 import 'package:cnattendance/services/background_sync_manager.dart';
 import 'package:cnattendance/services/delivery_action_sync_service.dart';
 import 'package:cnattendance/data/source/datastore/preferences.dart';
+import 'package:cnattendance/core/ky_security/ky_http.dart';
 import 'package:cnattendance/theme/enterprise_theme.dart';
 import 'package:cnattendance/utils/qr_scan_router.dart';
 import 'package:cnattendance/widget/attendance_selfie_camera.dart';
@@ -321,17 +323,99 @@ class _ActiveDeliveryScreenState extends State<ActiveDeliveryScreen> {
     if (link == null || link.isEmpty) return;
 
     final msg = 'សូមតាមដានទីតាំងដឹកទំនិញរបស់អ្នកផ្ទាល់ (Live Tracking):\n$link';
-    final tgUri = Uri.parse(
-        'https://t.me/share/url?url=${Uri.encodeComponent(link)}&text=${Uri.encodeComponent("ការតាមដានការដឹកជញ្ជូន KNEAYERNG")}');
+    final imageUrls = <String>[
+      ..._delivery.productPhotoUrls,
+      _delivery.proofPhotoUrl ?? '',
+      _delivery.completionSelfieUrl ?? '',
+      _delivery.driverSelfieUrl ?? '',
+    ].map((url) => url.trim()).where((url) => url.isNotEmpty).toSet();
 
     try {
-      if (await canLaunchUrl(tgUri)) {
-        await launchUrl(tgUri, mode: LaunchMode.externalApplication);
-        return;
-      }
-    } catch (_) {}
+      final files = <XFile>[];
+      for (final imageUrl in imageUrls) {
+        final uri = Uri.tryParse(imageUrl);
+        if (uri == null ||
+            (uri.scheme != 'http' && uri.scheme != 'https') ||
+            uri.host.isEmpty) {
+          continue;
+        }
 
-    await Share.share(msg);
+        final response = await KyHttp.get(uri);
+        if (response.statusCode < 200 ||
+            response.statusCode >= 300 ||
+            response.bodyBytes.isEmpty) {
+          continue;
+        }
+
+        final contentType =
+            response.headers['content-type']?.split(';').first.trim() ?? '';
+        final ext = _deliveryShareImageExtension(uri, contentType);
+        final directory = await getTemporaryDirectory();
+        final imageFile = File(
+          '${directory.path}/delivery_${_delivery.id}_share.$ext',
+        );
+        await imageFile.writeAsBytes(response.bodyBytes, flush: true);
+        files.add(XFile(
+          imageFile.path,
+          mimeType:
+              contentType.startsWith('image/') ? contentType : 'image/$ext',
+        ));
+        break;
+      }
+
+      final renderBox = context.findRenderObject() as RenderBox?;
+      final sharePositionOrigin = renderBox == null
+          ? null
+          : renderBox.localToGlobal(Offset.zero) & renderBox.size;
+      if (files.isNotEmpty) {
+        await Share.shareXFiles(
+          files,
+          text: msg,
+          subject: 'ការតាមដានការដឹកជញ្ជូន KNEAYERNG',
+          sharePositionOrigin: sharePositionOrigin,
+        );
+      } else {
+        await Share.share(
+          msg,
+          subject: 'ការតាមដានការដឹកជញ្ជូន KNEAYERNG',
+          sharePositionOrigin: sharePositionOrigin,
+        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(imageUrls.isEmpty
+                  ? 'No delivery photo is available; sharing the tracking link only.'
+                  : 'Could not load a delivery photo; sharing the tracking link only.'),
+            ),
+          );
+        }
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Unable to share delivery details: $error')),
+        );
+      }
+    }
+  }
+
+  String _deliveryShareImageExtension(Uri uri, String contentType) {
+    final pathExtension = uri.pathSegments.isEmpty
+        ? ''
+        : uri.pathSegments.last.split('.').last.toLowerCase();
+    if (const {'jpg', 'jpeg', 'png', 'webp', 'gif'}.contains(pathExtension)) {
+      return pathExtension == 'jpeg' ? 'jpg' : pathExtension;
+    }
+    switch (contentType.toLowerCase()) {
+      case 'image/png':
+        return 'png';
+      case 'image/webp':
+        return 'webp';
+      case 'image/gif':
+        return 'gif';
+      default:
+        return 'jpg';
+    }
   }
 
   // ==========================================

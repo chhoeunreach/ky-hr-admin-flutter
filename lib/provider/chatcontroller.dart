@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cnattendance/data/source/datastore/preferences.dart';
+import 'package:cnattendance/features/delivery/delivery_api.dart';
 import 'package:cnattendance/model/chat.dart';
 import 'package:cnattendance/provider/chatbadgecontroller.dart';
 import 'package:cnattendance/services/chat_media_upload_service.dart';
@@ -119,6 +120,29 @@ class ChatController extends GetxController {
       ));
     } catch (e) {
       showToast(e.toString());
+    }
+  }
+
+  Future<void> sendActiveTrackingLink() async {
+    if (isUploading.value) return;
+    final draft = chatController.value;
+    try {
+      isUploading.value = true;
+      final delivery = await DeliveryApi().getActiveDelivery();
+      final trackingUrl = delivery?.trackingUrl?.trim() ?? '';
+      if (trackingUrl.isEmpty) {
+        showToast('No active delivery tracking link is available.');
+        return;
+      }
+      final label = delivery!.trackingCode.trim().isEmpty
+          ? 'Live delivery tracking'
+          : 'Live delivery tracking (${delivery.trackingCode})';
+      await sendMessage('$label:\n$trackingUrl');
+    } catch (error) {
+      showToast('Unable to get the active tracking link: $error');
+    } finally {
+      chatController.value = draft;
+      isUploading.value = false;
     }
   }
 

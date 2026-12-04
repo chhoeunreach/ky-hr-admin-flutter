@@ -5,6 +5,7 @@ import 'package:cnattendance/provider/groupchatcontroller.dart';
 import 'package:cnattendance/screen/profile/group_info_screen.dart';
 import 'package:cnattendance/widget/chat/chat_file_bubble.dart';
 import 'package:cnattendance/widget/chat/chat_image_bubble.dart';
+import 'package:cnattendance/widget/chat/chat_message_text.dart';
 import 'package:cnattendance/widget/chat/chat_location_bubble.dart';
 import 'package:cnattendance/widget/chat/chat_voice_bubble.dart';
 import 'package:cnattendance/widget/chat/chat_emoji_picker.dart';
@@ -276,6 +277,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                 onPickImage: _pickImage,
                 onPickFile: _pickFile,
                 onPickLocation: _pickLocation,
+                onPickTrackingLink: _pickTrackingLink,
               ),
             ],
           ),
@@ -431,6 +433,12 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
         fileName: result.files.single.name,
       );
     }
+  }
+
+  Future<void> _pickTrackingLink() async {
+    setState(() => _showAttachments = false);
+    FocusScope.of(context).unfocus();
+    await _controller.sendActiveTrackingLink(widget.groupId);
   }
 
   void _pickLocation() {
@@ -772,12 +780,15 @@ class _MessageBubble extends StatelessWidget {
                           if (!message.isDeleted &&
                               message.isText &&
                               message.message != null)
-                            Text(
-                              message.message!,
+                            ChatMessageText(
+                              text: message.message!,
                               style: TextStyle(
                                   color: isMe ? Colors.white : colors.ink,
                                   fontSize: 15,
                                   height: 1.3),
+                              linkColor: isMe
+                                  ? const Color(0xFFBFE3FF)
+                                  : colors.primary,
                             ),
                           if (!message.isDeleted &&
                               message.isImage &&
@@ -1022,6 +1033,7 @@ class _ChatInputBar extends StatelessWidget {
   final VoidCallback onPickImage;
   final VoidCallback onPickFile;
   final VoidCallback onPickLocation;
+  final VoidCallback onPickTrackingLink;
 
   const _ChatInputBar({
     required this.controller,
@@ -1032,6 +1044,7 @@ class _ChatInputBar extends StatelessWidget {
     required this.onPickImage,
     required this.onPickFile,
     required this.onPickLocation,
+    required this.onPickTrackingLink,
   });
 
   @override
@@ -1050,8 +1063,10 @@ class _ChatInputBar extends StatelessWidget {
                 color: colors.surface,
                 border: Border(top: BorderSide(color: colors.border)),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 22,
+                runSpacing: 12,
                 children: [
                   _AttachmentButton(
                       icon: Icons.image,
@@ -1077,6 +1092,12 @@ class _ChatInputBar extends StatelessWidget {
                       label: 'Location',
                       color: AppColors.green[300]!,
                       onTap: onPickLocation),
+                  _AttachmentButton(
+                    icon: Icons.local_shipping_outlined,
+                    label: 'Tracking link',
+                    color: colors.primary,
+                    onTap: onPickTrackingLink,
+                  ),
                 ],
               ),
             ),
