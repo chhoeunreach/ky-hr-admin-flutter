@@ -125,9 +125,11 @@ class BranchRouteStorage {
     DailyRecordsApi api,
   ) async {
     if (route.serverEntryId != null) return route.serverEntryId;
+    final startSelfie = _routeUploadFile(route.startSelfiePath, 'start_selfie');
     final response = await api.postWork(
       'work-records',
       _routePayload(route, status: 'ongoing'),
+      files: [if (startSelfie != null) startSelfie],
     );
     final id = int.tryParse('${response['id'] ?? ''}');
     if (id == null) return null;
@@ -223,18 +225,8 @@ class BranchRouteStorage {
     final List<PlatformFile> uploadFiles = [];
 
     void addFileIfPresent(String? path, String prefix) {
-      if (path != null && path.trim().isNotEmpty) {
-        final file = File(path);
-        if (!file.existsSync()) {
-          throw FileSystemException('រកមិនឃើញរូបថត/ឯកសារដែលបានរក្សាទុក', path);
-        }
-        final name = '${prefix}_${file.uri.pathSegments.last}';
-        uploadFiles.add(PlatformFile(
-          path: path,
-          name: name,
-          size: file.lengthSync(),
-        ));
-      }
+      final file = _routeUploadFile(path, prefix);
+      if (file != null) uploadFiles.add(file);
     }
 
     addFileIfPresent(route.startSelfiePath, 'start_selfie');
@@ -263,6 +255,19 @@ class BranchRouteStorage {
     final syncedRoute = route.copyWith(isSynced: true, serverEntryId: entryId);
     await saveToHistory(syncedRoute);
     return true;
+  }
+
+  static PlatformFile? _routeUploadFile(String? path, String prefix) {
+    if (path == null || path.trim().isEmpty) return null;
+    final file = File(path);
+    if (!file.existsSync()) {
+      throw FileSystemException('រកមិនឃើញរូបថត/ឯកសារដែលបានរក្សាទុក', path);
+    }
+    return PlatformFile(
+      path: path,
+      name: '${prefix}_${file.uri.pathSegments.last}',
+      size: file.lengthSync(),
+    );
   }
 
   static Map<String, dynamic> _routePayload(

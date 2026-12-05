@@ -1,6 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:cnattendance/data/source/datastore/preferences.dart';
+import 'package:cnattendance/features/daily_records/branch_route_model.dart';
+import 'package:cnattendance/features/daily_records/branch_route_storage.dart';
 import 'package:cnattendance/features/daily_records/daily_records_api.dart';
 import 'package:cnattendance/features/daily_records/employee_records.dart';
 import 'package:cnattendance/features/daily_records/my_tasks_screen.dart';
@@ -15,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _Preferences extends Preferences {
   @override
@@ -42,6 +46,42 @@ double _contrast(Color a, Color b) {
 }
 
 void main() {
+  test('Go Out uploads the start selfie with the initial GPS position',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final directory = await Directory.systemTemp.createTemp('go-out-selfie');
+    addTearDown(() => directory.delete(recursive: true));
+    final selfie = await File('${directory.path}/trip.jpg').writeAsString('test-selfie');
+    final api = DailyRecordsApi(
+      preferences: _Preferences(),
+      client: MockClient((request) async {
+        expect(request.method, 'POST');
+        expect(request.url.path, '/hrms/api/v1/daily-records/work-records');
+        expect(request.headers['content-type'], startsWith('multipart/form-data'));
+        expect(request.body, contains('filename="start_selfie_trip.jpg"'));
+        expect(request.body, contains('test-selfie'));
+        expect(request.body, contains('"status":"ongoing"'));
+        expect(request.body, contains('"start_latitude":11.56'));
+        expect(request.body, contains('"start_longitude":104.92'));
+        return _response({'id': 71}, 201);
+      }),
+    );
+    final route = BranchRoute(
+      id: '6da18bb8-bb27-4aa6-8ace-1a6f6dc64d33',
+      purpose: 'Branch visit',
+      originBranch: 'Phnom Penh',
+      targetBranches: ['Siem Reap'],
+      status: 'processing',
+      startTime: DateTime(2026, 11, 21, 8),
+      startLatitude: 11.56,
+      startLongitude: 104.92,
+      startSelfiePath: selfie.path,
+    );
+
+    expect(await BranchRouteStorage.ensureTrackingEntry(route, api), 71);
+    expect((await BranchRouteStorage.getActiveRoute())?.serverEntryId, 71);
+  });
+
   testWidgets(
       'Quick Create sparkles briefly while idle and pause with the sheet',
       (tester) async {
