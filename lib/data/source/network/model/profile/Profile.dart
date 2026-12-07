@@ -1,3 +1,5 @@
+import '../employmentperiod.dart';
+
 class Profile {
   Profile({
     required this.id,
@@ -22,6 +24,11 @@ class Profile {
     required this.bankName,
     required this.bankAccountNo,
     required this.bankAccountType,
+    this.firstJoiningDate = '',
+    this.currentJoiningDate = '',
+    this.employmentPeriods = const [],
+    this.totalEmployedDays = '',
+    this.employmentHistoryMayBeIncomplete = false,
   });
 
   factory Profile.fromJson(dynamic json) {
@@ -48,6 +55,18 @@ class Profile {
       bankName: json['bank_name']?.toString() ?? "",
       bankAccountNo: json['bank_account_no']?.toString() ?? "",
       bankAccountType: json['bank_account_type']?.toString() ?? "",
+      firstJoiningDate: json['first_joining_date']?.toString() ??
+          json['joining_date']?.toString() ??
+          "",
+      currentJoiningDate: json.containsKey('current_joining_date')
+          ? json['current_joining_date']?.toString() ?? ''
+          : json['joining_date']?.toString() ?? '',
+      employmentPeriods: (json['employment_periods'] as List? ?? const [])
+          .map(EmploymentPeriod.fromJson)
+          .toList(),
+      totalEmployedDays: json['total_employed_days']?.toString() ?? '',
+      employmentHistoryMayBeIncomplete:
+          json['employment_history_may_be_incomplete'] == true,
     );
   }
 
@@ -73,6 +92,11 @@ class Profile {
   String bankName;
   String bankAccountNo;
   String bankAccountType;
+  String firstJoiningDate;
+  String currentJoiningDate;
+  List<EmploymentPeriod> employmentPeriods;
+  String totalEmployedDays;
+  bool employmentHistoryMayBeIncomplete;
 
   Map<String, dynamic> toJson() {
     final map = <String, dynamic>{};
@@ -98,6 +122,18 @@ class Profile {
     map['bank_name'] = bankName;
     map['bank_account_no'] = bankAccountNo;
     map['bank_account_type'] = bankAccountType;
+    map['first_joining_date'] = firstJoiningDate;
+    map['current_joining_date'] = currentJoiningDate;
+    map['total_employed_days'] = totalEmployedDays;
+    map['employment_history_may_be_incomplete'] =
+        employmentHistoryMayBeIncomplete;
+    map['employment_periods'] = employmentPeriods
+        .map((period) => {
+              'start_date': period.startDate,
+              'end_date': period.endDate,
+              'is_current': period.isCurrent,
+            })
+        .toList();
     return map;
   }
 }

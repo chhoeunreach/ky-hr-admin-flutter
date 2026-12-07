@@ -31,8 +31,46 @@ class CompanyDetail extends StatelessWidget {
                   translate('profile_screen.department'), profile.department),
               CardTitle(translate('profile_screen.employment_type'),
                   profile.employment_type),
-              CardTitle(
-                  translate('profile_screen.joined_date'), profile.joinedDate),
+              CardTitle(translate('profile_screen.first_joining_date'),
+                  profile.firstJoinedDate),
+              CardTitle(translate('profile_screen.current_joining_date'),
+                  profile.currentJoinedDate),
+              if (profile.totalEmploymentDays.isNotEmpty)
+                CardTitle(translate('profile_screen.total_employed_days'),
+                    profile.totalEmploymentDays),
+              if (profile.employmentHistoryMayBeIncomplete)
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  child: Text(
+                    translate('profile_screen.legacy_history_note'),
+                    style: TextStyle(color: enterprise.text, fontSize: 12),
+                  ),
+                ),
+              if (profile.employmentPeriods.length > 1 ||
+                  (profile.employmentPeriods.isNotEmpty &&
+                      !profile.employmentPeriods.any(
+                          (period) => period['is_current'] == 'true'))) ...[
+                Padding(
+                  padding: const EdgeInsets.only(left: 8, top: 10, bottom: 4),
+                  child: Text(
+                    translate('profile_screen.employment_history'),
+                    style: TextStyle(
+                      color: enterprise.text,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                for (final period in profile.employmentPeriods)
+                  Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    child: Text(
+                      "${period['start_date'] ?? ''} — ${(period['is_current'] == 'true') ? translate('profile_screen.current') : (period['end_date']?.isNotEmpty == true ? period['end_date']! : '—')}",
+                      style: TextStyle(color: enterprise.text),
+                    ),
+                  ),
+              ],
             ],
           ),
         ),

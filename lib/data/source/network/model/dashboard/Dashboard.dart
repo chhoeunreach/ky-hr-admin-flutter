@@ -73,8 +73,8 @@ class Dashboard {
       attendance_location_radius_enabled: _readEnabled(
           json['attendance_location_radius_enabled'] ??
               json['workspace_location']?['radius_enabled'] ??
-              json['workspace_location']
-                  ?['attendance_location_radius_enabled']),
+              json['workspace_location']?['attendance_location_radius_enabled'],
+          defaultValue: false),
       employee: json["teamMembers"] != null
           ? List<employees.Employee>.from(
               json['teamMembers'].map((x) => employees.Employee.fromJson(x)))
@@ -209,8 +209,8 @@ class AppVersionInfo {
   }
 }
 
-bool _readEnabled(dynamic value) {
-  if (value == null) return true;
+bool _readEnabled(dynamic value, {bool defaultValue = true}) {
+  if (value == null) return defaultValue;
   if (value is bool) return value;
   if (value is num) return value != 0;
   final normalized = value.toString().toLowerCase().trim();

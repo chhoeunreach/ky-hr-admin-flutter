@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:cnattendance/utils/locationstatus.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -122,12 +123,16 @@ class _ActiveDeliveryScreenState extends State<ActiveDeliveryScreen> {
   }
 
   Future<void> _ensureLocationTracking() async {
-    final started =
+    var started =
         await DeliveryTrackerService.instance.startTracking(_delivery.id);
     if (!mounted) return;
     final warning = DeliveryTrackerService.instance.trackingError.value;
     if (started && warning == null) return;
     final message = warning ?? 'មិនអាចចាប់ផ្ដើម live tracking បានទេ។';
+    await showLocationSettingsPrompt(context, message: message);
+    if (!mounted) return;
+    started = await DeliveryTrackerService.instance.startTracking(_delivery.id);
+    if (!mounted || started) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),

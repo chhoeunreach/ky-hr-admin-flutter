@@ -11,6 +11,7 @@ import 'package:cnattendance/data/source/datastore/preferences.dart';
 import 'package:cnattendance/repositories/teamsheetrepository.dart';
 import 'package:cnattendance/theme/enterprise_theme.dart';
 import 'package:cnattendance/widget/attendance_selfie_camera.dart';
+import 'package:cnattendance/utils/locationstatus.dart';
 import 'delivery_api.dart';
 import 'active_delivery_screen.dart';
 
@@ -47,6 +48,7 @@ class _DeliveryCreateScreenState extends State<DeliveryCreateScreen> {
   Position? _currentPosition;
   bool _isLoadingGps = true;
   bool _isSubmitting = false;
+  String? _gpsError;
 
   @override
   void initState() {
@@ -170,32 +172,38 @@ class _DeliveryCreateScreenState extends State<DeliveryCreateScreen> {
   }
 
   Future<void> _fetchGps() async {
+    if (!mounted) return;
     setState(() => _isLoadingGps = true);
     try {
-      LocationPermission permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.whileInUse ||
-          permission == LocationPermission.always) {
-        final pos = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high,
-            timeLimit: Duration(seconds: 7),
-          ),
-        );
-        if (mounted) {
-          setState(() {
-            _currentPosition = pos;
-            _isLoadingGps = false;
-          });
-        }
-        return;
-      }
-    } catch (_) {}
+      final pos = await LocationStatus()
+          .determinePosition('0', forceHighAccuracy: true);
+      if (!mounted) return;
+      setState(() {
+        _currentPosition = pos;
+        _gpsError = null;
+        _isLoadingGps = false;
+      });
+      return;
+    } catch (error) {
+      _gpsError = error.toString();
+    }
     if (mounted) {
       setState(() => _isLoadingGps = false);
     }
+  }
+
+  Future<bool> _ensureRequiredGps() async {
+    await _fetchGps();
+    if (_currentPosition != null) return true;
+    if (!mounted) return false;
+    await showLocationSettingsPrompt(
+      context,
+      message:
+          _gpsError ?? 'សូមបើក GPS និងសិទ្ធិទីតាំង ដើម្បីចាប់ផ្ដើមដឹកជញ្ជូន។',
+    );
+    if (!mounted) return false;
+    await _fetchGps();
+    return _currentPosition != null;
   }
 
   Future<void> _submitStart() async {
@@ -207,6 +215,7 @@ class _DeliveryCreateScreenState extends State<DeliveryCreateScreen> {
       );
       return;
     }
+    if (!await _ensureRequiredGps()) return;
     if (_driverSelfie == null) {
       setState(() => _isSubmitting = true);
       await _takeDriverSelfie();
@@ -554,7 +563,7 @@ class _DeliveryCreateScreenState extends State<DeliveryCreateScreen> {
                                 ? 'កំពុងចាប់ទីតាំង GPS...'
                                 : (_currentPosition != null
                                     ? 'ចាប់ទីតាំងផ្ដើមចេញដំណើរបានជោគជ័យ'
-                                    : 'មិនអាចចាប់ GPS បាន (អាចបន្តបាន)'),
+                                    : 'ត្រូវបើកទីតាំង GPS មុនចាប់ផ្ដើមដឹក'),
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
@@ -564,6 +573,11 @@ class _DeliveryCreateScreenState extends State<DeliveryCreateScreen> {
                             ),
                           ),
                         ),
+                        if (_currentPosition == null && !_isLoadingGps)
+                          TextButton(
+                            onPressed: _ensureRequiredGps,
+                            child: const Text('បើក'),
+                          ),
                       ],
                     ),
                   ),

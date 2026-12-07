@@ -368,6 +368,137 @@ void main() {
     expect(find.text('Welcome everyone'), findsNothing);
   });
 
+  testWidgets(
+      'a birthday alert opens its specific popup with video and caption',
+      (tester) async {
+    final api = FakeCommunityApi()
+      ..responses['GET flash-views?id=92'] = {
+        'data': [
+          {
+            'id': 92,
+            'revision': 1,
+            'title': 'Happy Birthday, Dara!',
+            'body': 'ជូនពរថ្ងៃកំណើត',
+            'birthday_company_id': 1,
+            'media_type': 'video',
+          },
+        ],
+      };
+    await tester.pumpWidget(app(
+        Builder(
+            builder: (context) => Scaffold(
+                body: TextButton(
+                    onPressed: () => FlashViewPresenter.showPending(context,
+                        apiClient: api, flashViewId: 92),
+                    child: const Text('Open birthday alert')))),
+        {}));
+
+    await tester.tap(find.text('Open birthday alert'));
+    await tester.pumpAndSettle();
+    expect(find.text('Happy Birthday, Dara!'), findsOneWidget);
+    expect(find.text('ជូនពរថ្ងៃកំណើត'), findsOneWidget);
+    expect(find.byIcon(Icons.cake_outlined), findsOneWidget);
+    final media = tester.widget<CommunityMedia>(find.byType(CommunityMedia));
+    expect(media.autoPlay, isTrue);
+    expect(media.loopVideo, isFalse);
+    expect(media.allowFullscreen, isTrue);
+    expect(media.previewFit, BoxFit.contain);
+
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(api.calls,
+        ['GET flash-views?id=92', 'POST flash-views/92/acknowledge']);
+  });
+
+  testWidgets('long Flash View messages scroll with Close in reach',
+      (tester) async {
+    tester.view.physicalSize = const Size(568, 320);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = FakeCommunityApi()
+      ..responses['GET flash-views?id=94'] = {
+        'data': [
+          {
+            'id': 94,
+            'revision': 1,
+            'title': 'Announcement',
+            'body': List.filled(60, 'Office update').join('\n'),
+            'media_type': 'text',
+          },
+        ],
+      };
+    await tester.pumpWidget(app(
+        Builder(
+            builder: (context) => Scaffold(
+                body: TextButton(
+                    onPressed: () => FlashViewPresenter.showPending(context,
+                        apiClient: api, flashViewId: 94),
+                    child: const Text('Open announcement')))),
+        {}));
+
+    await tester.tap(find.text('Open announcement'));
+    await tester.pumpAndSettle();
+    final close = find.text('Close');
+    final closePosition = tester.getCenter(close);
+    await tester.drag(find.byType(Scrollable), const Offset(0, -180));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(close), closePosition);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    expect(api.calls, contains('POST flash-views/94/acknowledge'));
+  });
+
+  testWidgets('slideshow alert advances, pauses on navigation, and dismisses',
+      (tester) async {
+    final api = FakeCommunityApi()
+      ..responses['GET flash-views?id=93'] = {
+        'data': [
+          {
+            'id': 93,
+            'revision': 1,
+            'title': 'Office slideshow',
+            'media_type': 'slideshow',
+            'slides': [
+              {'media_url': 'https://example.test/one.jpg'},
+              {'media_url': 'https://example.test/two.jpg'},
+              {'media_url': 'https://example.test/three.jpg'},
+            ],
+          },
+        ],
+      };
+    await tester.pumpWidget(app(
+        Builder(
+            builder: (context) => Scaffold(
+                body: TextButton(
+                    onPressed: () => FlashViewPresenter.showPending(context,
+                        apiClient: api, flashViewId: 93),
+                    child: const Text('Open slideshow alert')))),
+        {}));
+
+    await tester.tap(find.text('Open slideshow alert'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('1 / 3'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('2 / 3'), findsOneWidget);
+
+    final previousButton = find.widgetWithIcon(IconButton, Icons.chevron_left);
+    await tester.ensureVisible(previousButton);
+    await tester.tap(previousButton);
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('1 / 3'), findsOneWidget);
+    expect(find.byTooltip('Play slideshow'), findsOneWidget);
+
+    await tester.tap(find.text('Close'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(api.calls,
+        ['GET flash-views?id=93', 'POST flash-views/93/acknowledge']);
+  });
+
   testWidgets('comments publish and hide controls without comment permission',
       (tester) async {
     final api = FakeCommunityApi()

@@ -15,9 +15,9 @@ class LeaveListDashboard extends StatelessWidget {
           physics: const NeverScrollableScrollPhysics(),
           itemCount: leaves.length,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 2,
-              childAspectRatio: 2.35,
+              mainAxisExtent: 28 + MediaQuery.textScalerOf(context).scale(60),
               mainAxisSpacing: 6,
               crossAxisSpacing: 6),
           itemBuilder: (ctx, i) => ChangeNotifierProvider.value(

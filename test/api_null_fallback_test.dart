@@ -53,6 +53,46 @@ void main() {
     expect(provider.leaveList.single.total, 0);
   });
 
+  test('leave types keep server names and IDs and separate time requests', () {
+    final provider = LeaveProvider();
+    addTearDown(provider.dispose);
+    final annual = LeaveType.fromJson({
+      'leave_type_id': 12,
+      'leave_type_name': 'ច្បាប់ប្រចាំឆ្នាំ',
+      'leave_type_status': true,
+      'total_leave_allocated': 18,
+      'leave_taken': 2,
+    });
+    final inactive = LeaveType.fromJson({
+      'leave_type_id': 19,
+      'leave_type_name': 'Previous Leave',
+      'leave_type_status': false,
+    });
+    final time = LeaveType.fromJson({
+      'leave_type_id': 0,
+      'leave_type_name': 'ច្បាប់គិតជាម៉ោង',
+      'leave_type_status': true,
+    });
+
+    provider.makeLeaveList([annual, inactive, time, annual]);
+
+    final requestType = provider.requestableLeaveTypes.single;
+    expect(requestType.id, 12);
+    expect(requestType.name, 'ច្បាប់ប្រចាំឆ្នាំ');
+    expect(requestType.total, 18);
+    expect(requestType.allocated, '2');
+    expect(provider.filterLeaveList.map((leave) => leave.id), [-1, 0, 12, 19]);
+    expect(provider.filterLeaveList[1].name, 'ច្បាប់គិតជាម៉ោង');
+
+    provider.setType(12);
+    provider.makeLeaveList([inactive, LeaveType.fromJson({})]);
+
+    expect(provider.selectedType, -1);
+    expect(provider.leaveList.single.id, 19);
+    expect(provider.requestableLeaveTypes, isEmpty);
+    expect(provider.filterLeaveList[1].id, 0);
+  });
+
   test('Nepali profile dates tolerate missing and invalid optional values',
       () async {
     final provider = ProfileProvider(preferences: _NepaliPreferences());

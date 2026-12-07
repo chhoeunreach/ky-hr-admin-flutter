@@ -97,6 +97,7 @@ class CommunityMedia extends StatelessWidget {
       this.loopVideo = true,
       this.rememberPlayback = true,
       this.videoTapEnabled = true,
+      this.previewFit = BoxFit.cover,
       this.allowFullscreen = false});
   final String type;
   final String url;
@@ -139,7 +140,9 @@ class CommunityMedia extends StatelessWidget {
   /// own play/pause toggle.
   final bool videoTapEnabled;
 
-  /// Lets users open a native video in a full-screen player.
+  final BoxFit previewFit;
+
+  /// Lets users open a full-screen player for supported video types.
   final bool allowFullscreen;
 
   @override
@@ -148,7 +151,8 @@ class CommunityMedia extends StatelessWidget {
     final uri = communityMediaUri(type, url);
     if (uri == null) return _UnavailableMedia();
     if (type == 'image') {
-      return _ImageMedia(uri: uri, compact: compact, onTap: onImageTap);
+      return _ImageMedia(
+          uri: uri, compact: compact, onTap: onImageTap, fit: previewFit);
     }
     if (type == 'document') {
       return _DocumentMedia(uri: uri, compact: compact);
@@ -174,6 +178,7 @@ class CommunityMedia extends StatelessWidget {
           loopVideo: loopVideo,
           rememberPlayback: rememberPlayback,
           videoTapEnabled: videoTapEnabled,
+          previewFit: previewFit,
           allowFullscreen: allowFullscreen);
     }
     return _PlayableMedia(
@@ -182,7 +187,8 @@ class CommunityMedia extends StatelessWidget {
         compact: compact,
         thumbnailUrl: thumbnailUrl,
         durationSeconds: durationSeconds,
-        aspectRatio: aspectRatio);
+        aspectRatio: aspectRatio,
+        allowFullscreen: allowFullscreen);
   }
 }
 
@@ -203,10 +209,16 @@ class _UnavailableMedia extends StatelessWidget {
 }
 
 class _ImageMedia extends StatefulWidget {
-  const _ImageMedia({required this.uri, this.compact = false, this.onTap});
+  const _ImageMedia({
+    required this.uri,
+    required this.fit,
+    this.compact = false,
+    this.onTap,
+  });
   final Uri uri;
   final bool compact;
   final VoidCallback? onTap;
+  final BoxFit fit;
 
   @override
   State<_ImageMedia> createState() => _ImageMediaState();
@@ -232,7 +244,7 @@ class _ImageMediaState extends State<_ImageMedia> {
       final width = info.image.width.toDouble();
       final height = info.image.height.toDouble();
       if (!mounted || width <= 0 || height <= 0) return;
-      setState(() => _aspectRatio = (width / height).clamp(.65, 2.2));
+      setState(() => _aspectRatio = width / height);
     });
     stream.addListener(listener);
     _stream = stream;
@@ -282,7 +294,9 @@ class _ImageMediaState extends State<_ImageMedia> {
               action: communityText('Open image')));
 
   Widget _imageStack() => Stack(fit: StackFit.expand, children: [
-        Hero(tag: _heroTag, child: _progressiveImage(cacheWidth: _cacheWidth)),
+        Hero(
+            tag: _heroTag,
+            child: _progressiveImage(cacheWidth: _cacheWidth, fit: widget.fit)),
       ]);
 
   @override
@@ -292,7 +306,11 @@ class _ImageMediaState extends State<_ImageMedia> {
           borderRadius: BorderRadius.circular(16),
           child: widget.compact
               ? SizedBox.expand(child: _imageStack())
-              : AspectRatio(aspectRatio: _aspectRatio, child: _imageStack())));
+              : AspectRatio(
+                  aspectRatio: widget.fit == BoxFit.contain
+                      ? _aspectRatio
+                      : _aspectRatio.clamp(.65, 2.2),
+                  child: _imageStack())));
 }
 
 /// Full-screen image viewer with pinch-to-zoom, launched from feed images.
@@ -425,13 +443,15 @@ class _PlayableMedia extends StatefulWidget {
       this.compact = false,
       this.thumbnailUrl,
       this.durationSeconds,
-      this.aspectRatio});
+      this.aspectRatio,
+      this.allowFullscreen = false});
   final String type;
   final Uri uri;
   final bool compact;
   final String? thumbnailUrl;
   final Object? durationSeconds;
   final Object? aspectRatio;
+  final bool allowFullscreen;
   @override
   State<_PlayableMedia> createState() => _PlayableMediaState();
 }
@@ -485,7 +505,24 @@ class _PlayableMediaState extends State<_PlayableMedia> {
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <style>html,body{margin:0;width:100%;height:100%;background:${AppPalette.cssRgb(AppPalette.customFF101826)}}</style>
 </head><body>$content</body></html>''', baseUrl: origin);
-      if (mounted) setState(() => _controller = controller);
+      if (!mounted) return;
+      if (widget.allowFullscreen) {
+        await Navigator.of(context, rootNavigator: true).push<void>(
+          MaterialPageRoute(
+            fullscreenDialog: true,
+            builder: (_) => Scaffold(
+              backgroundColor: AppColors.black,
+              appBar: AppBar(
+                backgroundColor: AppColors.black,
+                foregroundColor: AppColors.white,
+              ),
+              body: SafeArea(child: WebViewWidget(controller: controller)),
+            ),
+          ),
+        );
+      } else {
+        setState(() => _controller = controller);
+      }
     } catch (_) {
       if (mounted)
         setState(() =>
@@ -519,28 +556,26 @@ class _PlayableMediaState extends State<_PlayableMedia> {
         [TargetPlatform.android, TargetPlatform.iOS, TargetPlatform.macOS]
             .contains(defaultTargetPlatform);
     final aspectRatio = communityMediaAspectRatio(widget.aspectRatio);
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (widget.type != 'link')
-        LayoutBuilder(
-            builder: (context, constraints) => SizedBox(
-                  height: widget.compact
-                      ? (constraints.hasBoundedHeight
-                          ? constraints.maxHeight
-                          : constraints.maxWidth)
-                      : math.max(180, constraints.maxWidth / aspectRatio),
-                  child: ClipRRect(
-                      borderRadius: BorderRadius.circular(16),
-                      child: _controller != null
-                          ? WebViewWidget(controller: _controller!)
-                          : _VideoPreview(
-                              error: _error,
-                              opening: _opening,
-                              canEmbed: canEmbed,
-                              onPlay: canEmbed ? _open : _openExternal,
-                              thumbnailUrl: widget.thumbnailUrl,
-                              durationSeconds: widget.durationSeconds)),
-                )),
-    ]);
+    return LayoutBuilder(
+        builder: (context, constraints) => SizedBox(
+              height: constraints.constrainHeight(widget.compact
+                  ? (constraints.hasBoundedHeight
+                      ? constraints.maxHeight
+                      : constraints.maxWidth)
+                  : math.max(180, constraints.maxWidth / aspectRatio)),
+              child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: _controller != null
+                      ? WebViewWidget(controller: _controller!)
+                      : _VideoPreview(
+                          error: _error,
+                          opening: _opening,
+                          canEmbed: canEmbed,
+                          opensFullscreen: widget.allowFullscreen,
+                          onPlay: canEmbed ? _open : _openExternal,
+                          thumbnailUrl: widget.thumbnailUrl,
+                          durationSeconds: widget.durationSeconds)),
+            ));
   }
 }
 
@@ -586,12 +621,14 @@ class _VideoPreview extends StatelessWidget {
       {required this.error,
       required this.opening,
       required this.canEmbed,
+      required this.opensFullscreen,
       required this.onPlay,
       this.thumbnailUrl,
       this.durationSeconds});
   final String? error;
   final bool opening;
   final bool canEmbed;
+  final bool opensFullscreen;
   final VoidCallback onPlay;
   final String? thumbnailUrl;
   final Object? durationSeconds;
@@ -645,7 +682,9 @@ class _VideoPreview extends StatelessWidget {
               child: Text(
                   error ??
                       (canEmbed
-                          ? communityText('Tap to play video')
+                          ? communityText(opensFullscreen
+                              ? 'Play full screen'
+                              : 'Tap to play video')
                           : communityText('Open video in browser')),
                   style: const TextStyle(
                       color: AppColors.white,
@@ -1005,6 +1044,7 @@ class _AutoplayVideo extends StatefulWidget {
     this.loopVideo = true,
     this.rememberPlayback = true,
     this.videoTapEnabled = true,
+    this.previewFit = BoxFit.cover,
     this.allowFullscreen = false,
   });
 
@@ -1025,6 +1065,7 @@ class _AutoplayVideo extends StatefulWidget {
   final bool loopVideo;
   final bool rememberPlayback;
   final bool videoTapEnabled;
+  final BoxFit previewFit;
   final bool allowFullscreen;
 
   @override
@@ -1080,8 +1121,8 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
           (status.ready || status.downloading || status.waitingForWifi)) {
         return original;
       }
-      final streamStatus = cache.offlineProgress.value
-          [cache.videoId(widget.playbackUri)];
+      final streamStatus =
+          cache.offlineProgress.value[cache.videoId(widget.playbackUri)];
       // If the adaptive stream could not be saved, offer the uploaded file as
       // the retry target when it is available.
       if (streamStatus?.failed == true) return original;
@@ -1622,7 +1663,7 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
     const portraitOrientation = [DeviceOrientation.portraitUp];
     await SystemChrome.setPreferredOrientations(portraitOrientation);
     var fullscreenLandscape = false;
-    var fullscreenFit = false;
+    var fillsScreen = false;
     try {
       await SystemChrome.setEnabledSystemUIMode(
         SystemUiMode.immersiveSticky,
@@ -1706,9 +1747,8 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
                               onInteractionStart: (_) =>
                                   revealFullscreenControls(),
                               child: _playerLayer(
-                                fit: fullscreenFit
-                                    ? BoxFit.cover
-                                    : BoxFit.contain,
+                                fit:
+                                    fillsScreen ? BoxFit.cover : BoxFit.contain,
                               ),
                             ),
                             _pausedOverlay(showPlayButton: controlsVisible),
@@ -1716,8 +1756,8 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
                         ),
                       if (controller != null && controlsVisible)
                         Positioned(
-                          left: 0,
-                          right: 0,
+                          left: MediaQuery.paddingOf(context).left,
+                          right: MediaQuery.paddingOf(context).right,
                           bottom: MediaQuery.paddingOf(context).bottom + 8,
                           child: Listener(
                             onPointerDown: (_) => revealFullscreenControls(),
@@ -1729,9 +1769,9 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
                               onTogglePlay: _togglePlay,
                               onToggleMute: _toggleMute,
                               isLandscape: fullscreenLandscape,
-                              isFullFit: fullscreenFit,
+                              fillsScreen: fillsScreen,
                               onToggleFit: () {
-                                fullscreenFit = !fullscreenFit;
+                                fillsScreen = !fillsScreen;
                                 fullscreenTransform.value =
                                     fullscreenTransform.value.clone()
                                       ..setIdentity();
@@ -1758,7 +1798,7 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
                       if (controlsVisible)
                         Positioned(
                           top: MediaQuery.paddingOf(context).top + 8,
-                          left: 12,
+                          left: MediaQuery.paddingOf(context).left + 12,
                           child: Material(
                             color: AppColors.black.withValues(alpha: .58),
                             shape: const CircleBorder(),
@@ -1826,19 +1866,24 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
 
   @override
   Widget build(BuildContext context) {
-    final aspectRatio = communityMediaAspectRatio(widget.aspectRatio);
+    final controller = _controller;
+    final fitEntireVideo = widget.previewFit == BoxFit.contain;
+    final aspectRatio = fitEntireVideo && _ready && controller != null
+        ? controller.value.aspectRatio
+        : communityMediaAspectRatio(widget.aspectRatio);
+    final minimumHeight = fitEntireVideo ? 128.0 : 180.0;
     return LayoutBuilder(builder: (context, constraints) {
       final contentHeight = widget.compact
           ? (constraints.hasBoundedHeight
               ? constraints.maxHeight
               : constraints.maxWidth)
-          : math.max(180.0, constraints.maxWidth / aspectRatio);
-      final height = widget.allowFullscreen && !widget.compact
+          : math.max(minimumHeight, constraints.maxWidth / aspectRatio);
+      final previewHeight = widget.allowFullscreen && !widget.compact
           ? math.min(contentHeight,
-              math.max(180.0, MediaQuery.sizeOf(context).height * .64))
+              math.max(minimumHeight, MediaQuery.sizeOf(context).height * .64))
           : contentHeight;
       return SizedBox(
-          height: height,
+          height: constraints.constrainHeight(previewHeight),
           child: ClipRRect(
               borderRadius: BorderRadius.circular(16),
               child: VisibilityDetector(
@@ -1851,7 +1896,7 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
                         if (_ready &&
                             _controller != null &&
                             _fullscreenRefresh == null)
-                          _playerLayer(),
+                          _playerLayer(fit: widget.previewFit),
                         if (!_ready) _statusOverlay(),
                         if (_ready) _pausedOverlay(),
                         if (_ready ||
@@ -1896,7 +1941,7 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
             ? const SizedBox.expand()
             : CachedNetworkImage(
                 imageUrl: thumbnail.toString(),
-                fit: BoxFit.cover,
+                fit: widget.previewFit,
                 memCacheWidth: cacheWidth,
                 maxWidthDiskCache: 1600,
                 fadeInDuration: const Duration(milliseconds: 120),
@@ -2052,8 +2097,7 @@ class _AutoplayVideoState extends State<_AutoplayVideo> {
           child: TextButton.icon(
             onPressed: status.ready || status.downloading
                 ? null
-                : () => unawaited(
-                    _downloadOffline(source, automatic: false)),
+                : () => unawaited(_downloadOffline(source, automatic: false)),
             style: TextButton.styleFrom(
               foregroundColor: AppColors.white,
               disabledForegroundColor: AppColors.white,
@@ -2179,7 +2223,7 @@ class _FullscreenVideoControls extends StatefulWidget {
     required this.onTogglePlay,
     required this.onToggleMute,
     required this.isLandscape,
-    required this.isFullFit,
+    required this.fillsScreen,
     required this.onToggleFit,
     required this.onToggleOrientation,
   });
@@ -2189,7 +2233,7 @@ class _FullscreenVideoControls extends StatefulWidget {
   final VoidCallback onTogglePlay;
   final VoidCallback onToggleMute;
   final bool isLandscape;
-  final bool isFullFit;
+  final bool fillsScreen;
   final VoidCallback onToggleFit;
   final VoidCallback onToggleOrientation;
 
@@ -2249,8 +2293,8 @@ class _FullscreenVideoControlsState extends State<_FullscreenVideoControls> {
                         style: const TextStyle(color: AppColors.white)),
                   ],
                 ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                Wrap(
+                  alignment: WrapAlignment.center,
                   children: [
                     IconButton(
                       tooltip: communityText('Back 10 seconds'),
@@ -2283,9 +2327,9 @@ class _FullscreenVideoControlsState extends State<_FullscreenVideoControls> {
                     ),
                     IconButton(
                       tooltip: communityText(
-                          widget.isFullFit ? 'Show entire video' : 'Full fit'),
+                          widget.fillsScreen ? 'Fit to screen' : 'Fill screen'),
                       onPressed: widget.onToggleFit,
-                      icon: Icon(widget.isFullFit
+                      icon: Icon(widget.fillsScreen
                           ? Icons.aspect_ratio_rounded
                           : Icons.fit_screen_rounded),
                       color: AppColors.white,

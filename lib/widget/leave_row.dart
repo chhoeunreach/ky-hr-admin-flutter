@@ -25,7 +25,7 @@ class LeaveRow extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
               name,
-              maxLines: 1,
+              maxLines: 2,
               style: TextStyle(
                 fontSize: 12,
                 color: enterprise.text,

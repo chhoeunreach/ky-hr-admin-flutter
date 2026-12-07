@@ -36,11 +36,15 @@ class LeaveProvider with ChangeNotifier {
 
   void setType(int value) {
     _selectedType = value;
+    notifyListeners();
   }
 
   List<Leave> get leaveList {
     return [..._leaveList];
   }
+
+  List<Leave> get requestableLeaveTypes =>
+      _leaveList.where((leave) => leave.id > 0 && leave.status).toList();
 
   List<LeaveDetail> get leaveDetailList {
     return [..._leaveDetailList];
@@ -68,8 +72,10 @@ class LeaveProvider with ChangeNotifier {
 
     final response = await KyHttp.get(uri, headers: headers);
 
-    final responseData = json.decode(response.body);
-    debugPrint(responseData.toString());
+    final responseData = json.decode(utf8.decode(response.bodyBytes));
+    if (response.statusCode != 200 || responseData['status'] != true) {
+      throw Exception(responseData['message'] ?? 'Unable to load leave types');
+    }
 
     final responseJson = Leavetyperesponse.fromJson(responseData);
     makeLeaveList(responseJson.data);
@@ -81,9 +87,12 @@ class LeaveProvider with ChangeNotifier {
     _leaveList.clear();
     filterLeaveList.clear();
 
-    for (var leave in leaveList) {
+    final seenIds = <int>{};
+    for (final leave in leaveList) {
+      final id = int.tryParse(leave.leaveTypeId);
+      if (id == null || id < 0 || !seenIds.add(id)) continue;
       _leaveList.add(Leave(
-          id: int.tryParse(leave.leaveTypeId) ?? 0,
+          id: id,
           name: leave.leaveTypeName,
           allocated: leave.leaveTaken,
           total: int.tryParse(leave.totalLeaveAllocated) ?? 0,
@@ -98,14 +107,20 @@ class LeaveProvider with ChangeNotifier {
         total: 0,
         status: true,
         isEarlyLeave: false));
-    filterLeaveList.add(Leave(
-        id: 0,
-        name: "Time Leave",
-        allocated: "0",
-        total: 0,
-        status: true,
-        isEarlyLeave: false));
-    filterLeaveList.addAll(_leaveList.where((element) => element.id != 0));
+    filterLeaveList.add(_leaveList.firstWhere(
+      (leave) => leave.id == 0,
+      orElse: () => Leave(
+          id: 0,
+          name: 'Time Leave',
+          allocated: '0',
+          total: 0,
+          status: true,
+          isEarlyLeave: true),
+    ));
+    filterLeaveList.addAll(_leaveList.where((leave) => leave.id != 0));
+    if (!filterLeaveList.any((leave) => leave.id == _selectedType)) {
+      _selectedType = -1;
+    }
 
     notifyListeners();
   }
@@ -136,10 +151,8 @@ class LeaveProvider with ChangeNotifier {
     try {
       final response = await KyHttp.get(uri, headers: headers);
 
-      final responseData = json.decode(response.body);
+      final responseData = json.decode(utf8.decode(response.bodyBytes));
       if (response.statusCode == 200) {
-        debugPrint(responseData.toString());
-
         final responseJson = Leavetypedetailreponse.fromJson(responseData);
 
         makeLeaveTypeList(responseJson.data);

@@ -13,8 +13,6 @@ class LeavetypeFilter extends StatefulWidget {
 }
 
 class LeavetypeFilterState extends State<LeavetypeFilter> {
-  int? selectedLeaveTypeId;
-
   @override
   Widget build(BuildContext context) {
     final provider = Provider.of<LeaveProvider>(context);
@@ -80,15 +78,13 @@ class LeavetypeFilterState extends State<LeavetypeFilter> {
                           fontWeight: FontWeight.w700,
                           color: enterprise.text,
                         ),
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ))
                 .toList(),
-            value: selectedLeaveTypeId,
+            value: provider.selectedType,
             onChanged: (value) {
-              setState(() {
-                selectedLeaveTypeId = value;
-              });
               if (value == null) return;
               provider.setType(value);
               onToggleChanged();
@@ -127,7 +123,7 @@ class LeavetypeFilterState extends State<LeavetypeFilter> {
               elevation: 8,
             ),
             menuItemStyleData: const MenuItemStyleData(
-              height: 38,
+              height: 48,
               padding: EdgeInsets.symmetric(horizontal: 12),
             ),
           ),

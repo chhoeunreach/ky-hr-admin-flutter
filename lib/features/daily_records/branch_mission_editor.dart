@@ -13,6 +13,7 @@ import 'package:cnattendance/utils/locationstatus.dart';
 import 'package:cnattendance/widget/attendance_selfie_camera.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -62,11 +63,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
   String _selectedOrigin = '';
   final Set<String> _selectedTargets = {};
   String? _startSelfiePath;
-  double? _startLat;
-  double? _startLng;
-  bool _fetchingGps = false;
-  String? _gpsMessage;
-  late String _selectedMode = widget.initialMode ?? 'round_trip'; // 'round_trip' | 'multi_branch'
+  late String _selectedMode =
+      widget.initialMode ?? 'round_trip'; // 'round_trip' | 'multi_branch'
 
   // Supporting items for Mission Purpose
   final List<String> _supportingPhotos = [];
@@ -75,9 +73,28 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
   bool _showEmojiTray = false;
 
   static const _quickEmojis = [
-    '📍', '📸', '🏬', '🚗', '📋', '📦', '🎯', '📝',
-    '🤝', '💼', '📊', '✅', '🔍', '💬', '🕒', '🚀',
-    '🏢', '🛣️', '🛵', '✨', '⚠️', '👍',
+    '📍',
+    '📸',
+    '🏬',
+    '🚗',
+    '📋',
+    '📦',
+    '🎯',
+    '📝',
+    '🤝',
+    '💼',
+    '📊',
+    '✅',
+    '🔍',
+    '💬',
+    '🕒',
+    '🚀',
+    '🏢',
+    '🛣️',
+    '🛵',
+    '✨',
+    '⚠️',
+    '👍',
   ];
 
   // Processing state
@@ -144,7 +161,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
       if (cached != null && cached.isNotEmpty) {
         for (final b in cached) {
           final tb = b.trim();
-          if (tb.isNotEmpty && !_branchOptions.contains(tb)) _branchOptions.add(tb);
+          if (tb.isNotEmpty && !_branchOptions.contains(tb))
+            _branchOptions.add(tb);
         }
       }
     } catch (_) {}
@@ -170,7 +188,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
 
     // Ensure _selectedOrigin is populated
     if (_selectedOrigin.isEmpty) {
-      _selectedOrigin = _branchOptions.isNotEmpty ? _branchOptions.first : 'សាខាចម្បង';
+      _selectedOrigin =
+          _branchOptions.isNotEmpty ? _branchOptions.first : 'សាខាចម្បង';
     }
     if (!_branchOptions.contains(_selectedOrigin)) {
       _branchOptions.insert(0, _selectedOrigin);
@@ -210,7 +229,6 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
       _departureTime = _currentServerTime;
       setState(() => _loading = false);
       _startTimer();
-      _captureGps();
 
       if (widget.autoLaunchSelfie && _startSelfiePath == null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -251,13 +269,10 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
       api: widget.api,
     );
     if (!active && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
+      await showLocationSettingsPrompt(
+        context,
+        message:
             'ការងារចេញក្រៅត្រូវការ GPS និង Location: Always / Allow all the time។ សូមបើកវា រួចសាកម្ដងទៀត។',
-          ),
-          duration: Duration(seconds: 6),
-        ),
       );
     }
     return active;
@@ -319,20 +334,6 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
     super.dispose();
   }
 
-  Future<void> _captureGps() async {
-    _fetchingGps = true;
-    try {
-      final pos = await LocationStatus().determinePosition('0', forceHighAccuracy: true);
-      if (!mounted) return;
-      _startLat = pos.latitude;
-      _startLng = pos.longitude;
-      _fetchingGps = false;
-    } catch (_) {
-      if (!mounted) return;
-      _fetchingGps = false;
-    }
-  }
-
   Future<String?> _persistEvidenceImage(String sourcePath) async {
     try {
       return await BranchRouteStorage.persistEvidenceImage(sourcePath);
@@ -363,17 +364,23 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
             children: [
               Text(
                 'ជ្រើសរើសប្រភពរូបភាព (Choose Image Source)',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: theme.text),
+                style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                    color: theme.text),
               ),
               const SizedBox(height: 16),
               ListTile(
                 leading: Icon(Icons.camera_alt_outlined, color: theme.accent),
-                title: Text('ថតរូបផ្ទាល់ (Camera)', style: TextStyle(color: theme.text)),
+                title: Text('ថតរូបផ្ទាល់ (Camera)',
+                    style: TextStyle(color: theme.text)),
                 onTap: () => Navigator.pop(sheetContext, ImageSource.camera),
               ),
               ListTile(
-                leading: Icon(Icons.photo_library_outlined, color: theme.accent),
-                title: Text('ជ្រើសពីវិចិត្រសាល (Gallery)', style: TextStyle(color: theme.text)),
+                leading:
+                    Icon(Icons.photo_library_outlined, color: theme.accent),
+                title: Text('ជ្រើសពីវិចិត្រសាល (Gallery)',
+                    style: TextStyle(color: theme.text)),
                 onTap: () => Navigator.pop(sheetContext, ImageSource.gallery),
               ),
             ],
@@ -439,11 +446,13 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
       final newText = text.replaceRange(selection.start, selection.end, emoji);
       _purposeController.value = TextEditingValue(
         text: newText,
-        selection: TextSelection.collapsed(offset: selection.start + emoji.length),
+        selection:
+            TextSelection.collapsed(offset: selection.start + emoji.length),
       );
     } else {
       _purposeController.text = '$text$emoji';
-      _purposeController.selection = TextSelection.collapsed(offset: _purposeController.text.length);
+      _purposeController.selection =
+          TextSelection.collapsed(offset: _purposeController.text.length);
     }
   }
 
@@ -457,7 +466,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
           backgroundColor: theme.colors.cardColor,
           title: Text(
             'បញ្ចូលតំណភ្ជាប់ (Insert Link)',
-            style: TextStyle(color: theme.text, fontSize: 16, fontWeight: FontWeight.bold),
+            style: TextStyle(
+                color: theme.text, fontSize: 16, fontWeight: FontWeight.bold),
           ),
           content: TextField(
             controller: linkController,
@@ -478,7 +488,10 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
               style: ElevatedButton.styleFrom(backgroundColor: theme.accent),
               child: Text(
                 'បញ្ចូល (Insert)',
-                style: TextStyle(color: theme.colors.isDark ? AppColors.black : AppColors.white),
+                style: TextStyle(
+                    color: theme.colors.isDark
+                        ? AppColors.black
+                        : AppColors.white),
               ),
             ),
           ],
@@ -510,20 +523,42 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
   Future<void> _startMission() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final locationReady =
+    var locationReady =
         await BranchRouteTrackerService.instance.requestRequiredPermissions();
     if (!locationReady) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
+        await showLocationSettingsPrompt(
+          context,
+          message:
               'សូមបើក GPS និងអនុញ្ញាត Location: Always / Allow all the time ដើម្បីចាប់ផ្ដើមការចេញក្រៅ។',
-            ),
-            duration: Duration(seconds: 6),
-          ),
         );
       }
-      return;
+      if (!mounted) return;
+      locationReady =
+          await BranchRouteTrackerService.instance.requestRequiredPermissions();
+      if (!locationReady) return;
+    }
+
+    late final Position startPosition;
+    try {
+      startPosition = await LocationStatus()
+          .determinePosition('0', forceHighAccuracy: true);
+    } catch (error) {
+      if (mounted) {
+        await showLocationSettingsPrompt(context, message: error.toString());
+      }
+      if (!mounted) return;
+      try {
+        startPosition = await LocationStatus()
+            .determinePosition('0', forceHighAccuracy: true);
+      } catch (retryError) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(retryError.toString())),
+          );
+        }
+        return;
+      }
     }
 
     String? selfiePath = _startSelfiePath;
@@ -548,16 +583,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
 
     setState(() => _actionLoading = true);
 
-    // Auto-capture GPS in background if not yet resolved
-    double? lat = _startLat;
-    double? lng = _startLng;
-    if (lat == null || lng == null) {
-      try {
-        final pos = await LocationStatus().determinePosition('0', forceHighAccuracy: true);
-        lat = pos.latitude;
-        lng = pos.longitude;
-      } catch (_) {}
-    }
+    final lat = startPosition.latitude;
+    final lng = startPosition.longitude;
 
     final route = BranchRoute(
       id: const Uuid().v4(),
@@ -630,7 +657,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
     double? endLat;
     double? endLng;
     try {
-      final pos = await LocationStatus().determinePosition('0', forceHighAccuracy: true);
+      final pos = await LocationStatus()
+          .determinePosition('0', forceHighAccuracy: true);
       endLat = pos.latitude;
       endLng = pos.longitude;
     } catch (_) {}
@@ -641,7 +669,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
       endLatitude: endLat,
       endLongitude: endLng,
       endSelfiePath: endSelfie,
-      finalSummary: 'បានត្រឡប់មកដល់ហាងវិញរួចរាល់ (${_activeRoute!.originBranch})',
+      finalSummary:
+          'បានត្រឡប់មកដល់ហាងវិញរួចរាល់ (${_activeRoute!.originBranch})',
       totalMinutes: _activeRoute!.currentDuration.inMinutes,
       targetBranches: [_activeRoute!.originBranch],
     );
@@ -674,7 +703,9 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
     // Default to the first branch in _branchOptions that isn't the current branch
     String currentBranch = _branchOptions.firstWhere(
       (b) => b != _activeRoute!.currentBranchName,
-      orElse: () => _branchOptions.isNotEmpty ? _branchOptions[0] : _activeRoute!.currentBranchName,
+      orElse: () => _branchOptions.isNotEmpty
+          ? _branchOptions[0]
+          : _activeRoute!.currentBranchName,
     );
     final customBranchCtrl = TextEditingController();
     final notesCtrl = TextEditingController();
@@ -684,11 +715,14 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
     String? gpsInfo;
 
     // Trigger GPS immediately in background
-    LocationStatus().determinePosition('0', forceHighAccuracy: true).then((pos) {
+    LocationStatus()
+        .determinePosition('0', forceHighAccuracy: true)
+        .then((pos) {
       cpLat = pos.latitude;
       cpLng = pos.longitude;
       gettingGps = false;
-      gpsInfo = 'GPS: (${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)})';
+      gpsInfo =
+          'GPS: (${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)})';
     }).catchError((err) {
       gettingGps = false;
       gpsInfo = 'GPS: $err';
@@ -718,7 +752,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
               ),
               decoration: BoxDecoration(
                 color: theme.colors.cardColor,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(20)),
               ),
               child: SingleChildScrollView(
                 physics: const ClampingScrollPhysics(),
@@ -740,7 +775,9 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                     Row(
                       children: [
                         Icon(
-                          isFinish ? Icons.flag_rounded : Icons.storefront_rounded,
+                          isFinish
+                              ? Icons.flag_rounded
+                              : Icons.storefront_rounded,
                           color: AppColors.customFF059669,
                           size: 20,
                         ),
@@ -759,32 +796,42 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
-                      initialValue: (currentBranch.isNotEmpty && (_branchOptions.contains(currentBranch) || currentBranch == otherBranchOption))
+                      initialValue: (currentBranch.isNotEmpty &&
+                              (_branchOptions.contains(currentBranch) ||
+                                  currentBranch == otherBranchOption))
                           ? currentBranch
-                          : (_branchOptions.isNotEmpty ? _branchOptions.first : otherBranchOption),
+                          : (_branchOptions.isNotEmpty
+                              ? _branchOptions.first
+                              : otherBranchOption),
                       decoration: const InputDecoration(
                         labelText: 'សាខាដែលបានមកដល់ (Arrived Branch) *',
                         prefixIcon: Icon(Icons.location_city_rounded),
                       ),
                       items: [
                         for (final b in _branchOptions)
-                          DropdownMenuItem(value: b, child: Text(b, overflow: TextOverflow.ellipsis)),
+                          DropdownMenuItem(
+                              value: b,
+                              child: Text(b, overflow: TextOverflow.ellipsis)),
                         const DropdownMenuItem(
                           value: otherBranchOption,
                           child: Row(
                             children: [
-                              Icon(Icons.add_circle_outline, size: 16, color: AppColors.customFF059669),
+                              Icon(Icons.add_circle_outline,
+                                  size: 16, color: AppColors.customFF059669),
                               SizedBox(width: 6),
                               Text(
                                 otherBranchOption,
-                                style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.customFF059669),
+                                style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.customFF059669),
                               ),
                             ],
                           ),
                         ),
                       ],
                       onChanged: (val) {
-                        if (val != null) setSheetState(() => currentBranch = val);
+                        if (val != null)
+                          setSheetState(() => currentBranch = val);
                       },
                     ),
                     if (currentBranch == otherBranchOption) ...[
@@ -792,12 +839,15 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                       TextFormField(
                         controller: customBranchCtrl,
                         decoration: InputDecoration(
-                          labelText: 'បញ្ចូលឈ្មោះសាខាថ្មី (Custom Branch Name) *',
+                          labelText:
+                              'បញ្ចូលឈ្មោះសាខាថ្មី (Custom Branch Name) *',
                           hintText: 'ឧ. សាខាស្ទឹងមានជ័យ, សាខាខេត្ត...',
-                          prefixIcon: const Icon(Icons.edit_location_alt_outlined),
+                          prefixIcon:
+                              const Icon(Icons.edit_location_alt_outlined),
                           filled: true,
                           fillColor: theme.accent.withValues(alpha: 0.06),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12)),
                         ),
                         autofocus: true,
                       ),
@@ -805,19 +855,27 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                     const SizedBox(height: 10),
                     Row(
                       children: [
-                        Icon(Icons.access_time_rounded, size: 15, color: theme.accent),
+                        Icon(Icons.access_time_rounded,
+                            size: 15, color: theme.accent),
                         const SizedBox(width: 6),
                         Text(
                           'ម៉ោងមកដល់ (Server Time)៖ ${DateFormat('hh:mm a').format(arrivalServerTime)}',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: theme.text),
+                          style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: theme.text),
                         ),
                         const Spacer(),
                         if (gettingGps)
-                          const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                          const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2))
                         else
                           Text(
                             gpsInfo ?? 'GPS បានចាប់',
-                            style: TextStyle(fontSize: 11, color: theme.mutedText),
+                            style:
+                                TextStyle(fontSize: 11, color: theme.mutedText),
                           ),
                       ],
                     ),
@@ -846,7 +904,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                             backgroundColor: AppColors.customFF059669,
                             foregroundColor: AppColors.white,
                             padding: const EdgeInsets.symmetric(vertical: 13),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12)),
                           ),
                           onPressed: () => _handleArrivalSave(
                             sheetContext: sheetContext,
@@ -871,7 +930,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                             backgroundColor: AppColors.customFF059669,
                             foregroundColor: AppColors.white,
                             padding: const EdgeInsets.symmetric(vertical: 13),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12)),
                           ),
                           onPressed: () => _handleArrivalSave(
                             sheetContext: sheetContext,
@@ -890,16 +950,22 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                       SizedBox(
                         width: double.infinity,
                         child: OutlinedButton.icon(
-                          icon: const Icon(Icons.flag_rounded, size: 16, color: AppColors.customFFE11D48),
+                          icon: const Icon(Icons.flag_rounded,
+                              size: 16, color: AppColors.customFFE11D48),
                           label: const Text(
                             'មកដល់សាខានេះ & បញ្ចប់បេសកកម្ម',
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.customFFE11D48),
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                                color: AppColors.customFFE11D48),
                           ),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: AppColors.customFFE11D48,
-                            side: const BorderSide(color: AppColors.customFFE11D48, width: 1.5),
+                            side: const BorderSide(
+                                color: AppColors.customFFE11D48, width: 1.5),
                             padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12)),
                           ),
                           onPressed: () => _handleArrivalSave(
                             sheetContext: sheetContext,
@@ -936,6 +1002,21 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
     required bool isFinish,
   }) async {
     if (!await _ensureActiveRouteTracking()) return;
+    var locationLat = cpLat;
+    var locationLng = cpLng;
+    if (locationLat == null || locationLng == null) {
+      try {
+        final position = await LocationStatus()
+            .determinePosition('0', forceHighAccuracy: true);
+        locationLat = position.latitude;
+        locationLng = position.longitude;
+      } catch (error) {
+        if (mounted) {
+          await showLocationSettingsPrompt(context, message: error.toString());
+        }
+        return;
+      }
+    }
     final finalBranchName = currentBranch == otherBranchOption
         ? customBranchCtrl.text.trim()
         : currentBranch;
@@ -969,8 +1050,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
       branchName: finalBranchName,
       actionType: 'arrival',
       arrivedAt: arrivalServerTime,
-      latitude: cpLat,
-      longitude: cpLng,
+      latitude: locationLat,
+      longitude: locationLng,
       notes: notesCtrl.text.trim(),
       photoPaths: [selfie],
     );
@@ -978,7 +1059,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
     final updatedCheckpoints = [..._activeRoute!.checkpoints, cp];
     final finalTargets = [
       ..._activeRoute!.targetBranches,
-      if (!_activeRoute!.targetBranches.contains(finalBranchName)) finalBranchName,
+      if (!_activeRoute!.targetBranches.contains(finalBranchName))
+        finalBranchName,
     ];
 
     if (!_branchOptions.contains(finalBranchName)) {
@@ -990,13 +1072,14 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
       final completedRoute = _activeRoute!.copyWith(
         status: 'completed',
         endTime: arrivalServerTime,
-        endLatitude: cpLat,
-        endLongitude: cpLng,
+        endLatitude: locationLat,
+        endLongitude: locationLng,
         endSelfiePath: selfie,
         finalSummary: notesCtrl.text.trim().isNotEmpty
             ? notesCtrl.text.trim()
             : 'បានមកដល់ និងបញ្ចប់បេសកកម្មនៅ $finalBranchName',
-        totalMinutes: arrivalServerTime.difference(_activeRoute!.startTime).inMinutes,
+        totalMinutes:
+            arrivalServerTime.difference(_activeRoute!.startTime).inMinutes,
         checkpoints: updatedCheckpoints,
         targetBranches: finalTargets,
       );
@@ -1016,7 +1099,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
         Navigator.pop(context, true);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('បានមកដល់ $finalBranchName និងបញ្ចប់បេសកកម្មដោយជោគជ័យ!'),
+            content:
+                Text('បានមកដល់ $finalBranchName និងបញ្ចប់បេសកកម្មដោយជោគជ័យ!'),
             backgroundColor: AppColors.customFF059669,
           ),
         );
@@ -1053,11 +1137,14 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
     bool gettingGps = true;
     String? gpsInfo;
 
-    LocationStatus().determinePosition('0', forceHighAccuracy: true).then((pos) {
+    LocationStatus()
+        .determinePosition('0', forceHighAccuracy: true)
+        .then((pos) {
       cpLat = pos.latitude;
       cpLng = pos.longitude;
       gettingGps = false;
-      gpsInfo = 'GPS: (${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)})';
+      gpsInfo =
+          'GPS: (${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)})';
     }).catchError((err) {
       gettingGps = false;
       gpsInfo = 'GPS: $err';
@@ -1087,7 +1174,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
               ),
               decoration: BoxDecoration(
                 color: theme.colors.cardColor,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(20)),
               ),
               child: SingleChildScrollView(
                 physics: const ClampingScrollPhysics(),
@@ -1108,7 +1196,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                     const SizedBox(height: 10),
                     Row(
                       children: [
-                        const Icon(Icons.directions_car_rounded, color: Colors.orange, size: 20),
+                        const Icon(Icons.directions_car_rounded,
+                            color: Colors.orange, size: 20),
                         const SizedBox(width: 8),
                         Text(
                           'ចេញដំណើរទៅសាខាបន្ទាប់ (Depart)',
@@ -1122,15 +1211,18 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                     ),
                     const SizedBox(height: 10),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
                       decoration: BoxDecoration(
                         color: Colors.orange.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.orange.withValues(alpha: 0.3)),
+                        border: Border.all(
+                            color: Colors.orange.withValues(alpha: 0.3)),
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.storefront_rounded, color: Colors.orange, size: 20),
+                          const Icon(Icons.storefront_rounded,
+                              color: Colors.orange, size: 20),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Column(
@@ -1138,12 +1230,18 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                               children: [
                                 Text(
                                   'ចេញពីសាខាបច្ចុប្បន្ន (Current Branch)',
-                                  style: TextStyle(fontSize: 11, color: theme.mutedText, fontWeight: FontWeight.w600),
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      color: theme.mutedText,
+                                      fontWeight: FontWeight.w600),
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
                                   currentBranch,
-                                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: theme.text),
+                                  style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                      color: theme.text),
                                 ),
                               ],
                             ),
@@ -1154,19 +1252,27 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                     const SizedBox(height: 10),
                     Row(
                       children: [
-                        Icon(Icons.access_time_rounded, size: 15, color: theme.accent),
+                        Icon(Icons.access_time_rounded,
+                            size: 15, color: theme.accent),
                         const SizedBox(width: 6),
                         Text(
                           'ម៉ោងចេញ (Server Time)៖ ${DateFormat('hh:mm a').format(departureServerTime)}',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: theme.text),
+                          style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: theme.text),
                         ),
                         const Spacer(),
                         if (gettingGps)
-                          const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                          const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2))
                         else
                           Text(
                             gpsInfo ?? 'GPS បានចាប់ (GPS Locked)',
-                            style: TextStyle(fontSize: 11, color: theme.mutedText),
+                            style:
+                                TextStyle(fontSize: 11, color: theme.mutedText),
                           ),
                       ],
                     ),
@@ -1176,7 +1282,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                       maxLines: 2,
                       decoration: const InputDecoration(
                         labelText: 'ចំណាំការចេញដំណើរ (Departure notes)',
-                        hintText: 'ឧ. ចេញដំណើរឆ្ពោះទៅសាខាទី៣... (e.g. Heading to Branch 3...)',
+                        hintText:
+                            'ឧ. ចេញដំណើរឆ្ពោះទៅសាខាទី៣... (e.g. Heading to Branch 3...)',
                       ),
                     ),
                     const SizedBox(height: 14),
@@ -1189,12 +1296,30 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                           backgroundColor: Colors.orange.shade700,
                           foregroundColor: AppColors.white,
                           padding: const EdgeInsets.symmetric(vertical: 13),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12)),
                         ),
                         onPressed: () async {
                           if (!await _ensureActiveRouteTracking()) return;
+                          if (cpLat == null || cpLng == null) {
+                            try {
+                              final position = await LocationStatus()
+                                  .determinePosition('0',
+                                      forceHighAccuracy: true);
+                              cpLat = position.latitude;
+                              cpLng = position.longitude;
+                            } catch (error) {
+                              if (mounted) {
+                                await showLocationSettingsPrompt(context,
+                                    message: error.toString());
+                              }
+                              return;
+                            }
+                          }
                           // Launch selfie camera for departure
-                          final f = await Navigator.of(context, rootNavigator: true).push<File>(
+                          final f =
+                              await Navigator.of(context, rootNavigator: true)
+                                  .push<File>(
                             MaterialPageRoute(
                               fullscreenDialog: true,
                               builder: (_) => const AttendanceSelfieCamera(),
@@ -1218,16 +1343,22 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                             photoPaths: [selfie],
                           );
 
-                          final updatedCheckpoints = [..._activeRoute!.checkpoints, cp];
-                          final updatedRoute = _activeRoute!.copyWith(checkpoints: updatedCheckpoints);
+                          final updatedCheckpoints = [
+                            ..._activeRoute!.checkpoints,
+                            cp
+                          ];
+                          final updatedRoute = _activeRoute!
+                              .copyWith(checkpoints: updatedCheckpoints);
 
-                          await BranchRouteStorage.saveActiveRoute(updatedRoute);
+                          await BranchRouteStorage.saveActiveRoute(
+                              updatedRoute);
                           if (mounted) {
                             setState(() => _activeRoute = updatedRoute);
                             Navigator.pop(sheetContext);
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                content: Text('បានកត់ត្រាការចេញដំណើរពី $currentBranch រួចរាល់!'),
+                                content: Text(
+                                    'បានកត់ត្រាការចេញដំណើរពី $currentBranch រួចរាល់!'),
                                 backgroundColor: Colors.orange.shade700,
                               ),
                             );
@@ -1259,7 +1390,9 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
     double? endLat;
     double? endLng;
 
-    LocationStatus().determinePosition('0', forceHighAccuracy: true).then((pos) {
+    LocationStatus()
+        .determinePosition('0', forceHighAccuracy: true)
+        .then((pos) {
       endLat = pos.latitude;
       endLng = pos.longitude;
     }).catchError((_) {});
@@ -1288,7 +1421,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
               ),
               decoration: BoxDecoration(
                 color: theme.colors.cardColor,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(20)),
               ),
               child: SingleChildScrollView(
                 physics: const ClampingScrollPhysics(),
@@ -1309,7 +1443,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                     const SizedBox(height: 10),
                     Row(
                       children: [
-                        const Icon(Icons.flag_rounded, color: AppColors.customFF059669, size: 22),
+                        const Icon(Icons.flag_rounded,
+                            color: AppColors.customFF059669, size: 22),
                         const SizedBox(width: 8),
                         Text(
                           'បញ្ចប់បេសកកម្ម (Complete Route)',
@@ -1323,15 +1458,18 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                     ),
                     const SizedBox(height: 8),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
                       decoration: BoxDecoration(
                         color: theme.accent.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: theme.accent.withValues(alpha: 0.25)),
+                        border: Border.all(
+                            color: theme.accent.withValues(alpha: 0.25)),
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.timer_outlined, color: theme.accent, size: 18),
+                          Icon(Icons.timer_outlined,
+                              color: theme.accent, size: 18),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
@@ -1347,20 +1485,24 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                       ),
                     ),
                     const SizedBox(height: 10),
-
                     if (alreadyArrived) ...[
                       // Employee is ALREADY arrived at this branch:
                       // Location is verified, arrival selfie is already captured!
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
                         decoration: BoxDecoration(
-                          color: AppColors.customFF059669.withValues(alpha: 0.1),
+                          color:
+                              AppColors.customFF059669.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppColors.customFF059669.withValues(alpha: 0.3)),
+                          border: Border.all(
+                              color: AppColors.customFF059669
+                                  .withValues(alpha: 0.3)),
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.check_circle_rounded, color: AppColors.customFF059669, size: 22),
+                            const Icon(Icons.check_circle_rounded,
+                                color: AppColors.customFF059669, size: 22),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Column(
@@ -1368,26 +1510,37 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                                 children: [
                                   Text(
                                     'សាខាបញ្ចប់ (បានមកដល់រួចរាល់)',
-                                    style: TextStyle(fontSize: 11, color: theme.mutedText, fontWeight: FontWeight.w600),
+                                    style: TextStyle(
+                                        fontSize: 11,
+                                        color: theme.mutedText,
+                                        fontWeight: FontWeight.w600),
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
                                     _activeRoute!.currentBranchName,
-                                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: theme.text),
+                                    style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w800,
+                                        color: theme.text),
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ],
                               ),
                             ),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
                               decoration: BoxDecoration(
-                                color: AppColors.customFF059669.withValues(alpha: 0.15),
+                                color: AppColors.customFF059669
+                                    .withValues(alpha: 0.15),
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: const Text(
                                 'Check-in រួច',
-                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.customFF059669),
+                                style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.customFF059669),
                               ),
                             ),
                           ],
@@ -1396,29 +1549,41 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                     ] else ...[
                       // In transit / Departed: choose destination branch
                       DropdownButtonFormField<String>(
-                        initialValue: finalBranch.isNotEmpty && (_branchOptions.contains(finalBranch) || finalBranch == otherBranchOption)
+                        initialValue: finalBranch.isNotEmpty &&
+                                (_branchOptions.contains(finalBranch) ||
+                                    finalBranch == otherBranchOption)
                             ? finalBranch
-                            : (_branchOptions.isNotEmpty ? _branchOptions.first : otherBranchOption),
+                            : (_branchOptions.isNotEmpty
+                                ? _branchOptions.first
+                                : otherBranchOption),
                         decoration: const InputDecoration(
                           labelText: 'សាខាបញ្ចប់ (Final Destination Branch) *',
                           prefixIcon: Icon(Icons.location_on_outlined),
                         ),
                         items: [
                           for (final b in _branchOptions)
-                            DropdownMenuItem(value: b, child: Text(b, overflow: TextOverflow.ellipsis)),
+                            DropdownMenuItem(
+                                value: b,
+                                child:
+                                    Text(b, overflow: TextOverflow.ellipsis)),
                           const DropdownMenuItem(
                             value: otherBranchOption,
                             child: Row(
                               children: [
-                                Icon(Icons.add_circle_outline, size: 16, color: AppColors.customFF059669),
+                                Icon(Icons.add_circle_outline,
+                                    size: 16, color: AppColors.customFF059669),
                                 SizedBox(width: 6),
-                                Text(otherBranchOption, style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.customFF059669)),
+                                Text(otherBranchOption,
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: AppColors.customFF059669)),
                               ],
                             ),
                           ),
                         ],
                         onChanged: (val) {
-                          if (val != null) setSheetState(() => finalBranch = val);
+                          if (val != null)
+                            setSheetState(() => finalBranch = val);
                         },
                       ),
                       if (finalBranch == otherBranchOption) ...[
@@ -1426,12 +1591,15 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                         TextFormField(
                           controller: customFinalBranchCtrl,
                           decoration: InputDecoration(
-                            labelText: 'បញ្ចូលឈ្មោះសាខាបញ្ចប់ (Custom Final Branch) *',
+                            labelText:
+                                'បញ្ចូលឈ្មោះសាខាបញ្ចប់ (Custom Final Branch) *',
                             hintText: 'ឧ. សាខាស្ទឹងមានជ័យ...',
-                            prefixIcon: const Icon(Icons.edit_location_alt_outlined),
+                            prefixIcon:
+                                const Icon(Icons.edit_location_alt_outlined),
                             filled: true,
                             fillColor: theme.accent.withValues(alpha: 0.06),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12)),
                           ),
                           autofocus: true,
                         ),
@@ -1443,11 +1611,11 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                       maxLines: 2,
                       decoration: const InputDecoration(
                         labelText: 'សេចក្តីសង្ខេបចុងក្រោយ (Final summary)',
-                        hintText: 'ឧ. បានបញ្ចប់ការងារគ្រប់សាខាដោយរលូន... (e.g. Completed all branch tasks smoothly...)',
+                        hintText:
+                            'ឧ. បានបញ្ចប់ការងារគ្រប់សាខាដោយរលូន... (e.g. Completed all branch tasks smoothly...)',
                       ),
                     ),
                     const SizedBox(height: 14),
-
                     if (alreadyArrived) ...[
                       // 1-Click Finish reusing arrival selfie (no duplicate camera or input at same location & time)
                       SizedBox(
@@ -1459,15 +1627,19 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                             backgroundColor: AppColors.customFF059669,
                             foregroundColor: AppColors.white,
                             padding: const EdgeInsets.symmetric(vertical: 13),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12)),
                           ),
                           onPressed: () async {
                             if (!await _ensureActiveRouteTracking()) return;
-                            final resolvedFinalBranch = _activeRoute!.currentBranchName;
+                            final resolvedFinalBranch =
+                                _activeRoute!.currentBranchName;
                             String? endSelfie;
                             if (_activeRoute!.checkpoints.isNotEmpty &&
-                                _activeRoute!.checkpoints.last.photoPaths.isNotEmpty) {
-                              endSelfie = _activeRoute!.checkpoints.last.photoPaths.last;
+                                _activeRoute!
+                                    .checkpoints.last.photoPaths.isNotEmpty) {
+                              endSelfie = _activeRoute!
+                                  .checkpoints.last.photoPaths.last;
                             } else {
                               endSelfie = _activeRoute!.startSelfiePath;
                             }
@@ -1475,30 +1647,42 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                             final completedRoute = _activeRoute!.copyWith(
                               status: 'completed',
                               endTime: completeServerTime,
-                              endLatitude: endLat ?? (_activeRoute!.checkpoints.isNotEmpty ? _activeRoute!.checkpoints.last.latitude : null),
-                              endLongitude: endLng ?? (_activeRoute!.checkpoints.isNotEmpty ? _activeRoute!.checkpoints.last.longitude : null),
+                              endLatitude: endLat ??
+                                  (_activeRoute!.checkpoints.isNotEmpty
+                                      ? _activeRoute!.checkpoints.last.latitude
+                                      : null),
+                              endLongitude: endLng ??
+                                  (_activeRoute!.checkpoints.isNotEmpty
+                                      ? _activeRoute!.checkpoints.last.longitude
+                                      : null),
                               endSelfiePath: endSelfie,
                               finalSummary: summaryCtrl.text.trim().isNotEmpty
                                   ? summaryCtrl.text.trim()
                                   : 'បានបញ្ចប់បេសកកម្មនៅ $resolvedFinalBranch',
-                              totalMinutes: _activeRoute!.currentDuration.inMinutes,
+                              totalMinutes:
+                                  _activeRoute!.currentDuration.inMinutes,
                               targetBranches: [
                                 ..._activeRoute!.targetBranches,
-                                if (!_activeRoute!.targetBranches.contains(resolvedFinalBranch)) resolvedFinalBranch,
+                                if (!_activeRoute!.targetBranches
+                                    .contains(resolvedFinalBranch))
+                                  resolvedFinalBranch,
                               ],
                             );
 
-                            await BranchRouteStorage.saveToHistory(completedRoute);
+                            await BranchRouteStorage.saveToHistory(
+                                completedRoute);
                             await BranchRouteTrackerService.instance.stop();
                             await BranchRouteStorage.clearActiveRoute();
-                            BranchRouteStorage.syncRouteToServer(completedRoute, widget.api);
+                            BranchRouteStorage.syncRouteToServer(
+                                completedRoute, widget.api);
 
                             if (mounted) {
                               Navigator.pop(sheetContext);
                               Navigator.pop(context, true);
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
-                                  content: Text('បេសកកម្មត្រូវបានបញ្ចប់ និងរក្សាទុកដោយជោគជ័យ!'),
+                                  content: Text(
+                                      'បេសកកម្មត្រូវបានបញ្ចប់ និងរក្សាទុកដោយជោគជ័យ!'),
                                   backgroundColor: AppColors.customFF059669,
                                 ),
                               );
@@ -1517,13 +1701,15 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                             backgroundColor: AppColors.customFF059669,
                             foregroundColor: AppColors.white,
                             padding: const EdgeInsets.symmetric(vertical: 13),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12)),
                           ),
                           onPressed: () async {
                             if (!await _ensureActiveRouteTracking()) return;
-                            final resolvedFinalBranch = finalBranch == otherBranchOption
-                                ? customFinalBranchCtrl.text.trim()
-                                : finalBranch;
+                            final resolvedFinalBranch =
+                                finalBranch == otherBranchOption
+                                    ? customFinalBranchCtrl.text.trim()
+                                    : finalBranch;
 
                             if (resolvedFinalBranch.isEmpty) {
                               ScaffoldMessenger.of(context).showSnackBar(
@@ -1535,14 +1721,17 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                               return;
                             }
 
-                            final f = await Navigator.of(context, rootNavigator: true).push<File>(
+                            final f =
+                                await Navigator.of(context, rootNavigator: true)
+                                    .push<File>(
                               MaterialPageRoute(
                                 fullscreenDialog: true,
                                 builder: (_) => const AttendanceSelfieCamera(),
                               ),
                             );
                             if (f == null) return;
-                            final endSelfie = await _persistEvidenceImage(f.path);
+                            final endSelfie =
+                                await _persistEvidenceImage(f.path);
                             if (endSelfie == null) return;
 
                             final cp = RouteCheckpoint(
@@ -1563,25 +1752,31 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                               endLongitude: endLng,
                               endSelfiePath: endSelfie,
                               finalSummary: summaryCtrl.text.trim(),
-                              totalMinutes: _activeRoute!.currentDuration.inMinutes,
+                              totalMinutes:
+                                  _activeRoute!.currentDuration.inMinutes,
                               checkpoints: [..._activeRoute!.checkpoints, cp],
                               targetBranches: [
                                 ..._activeRoute!.targetBranches,
-                                if (!_activeRoute!.targetBranches.contains(resolvedFinalBranch)) resolvedFinalBranch,
+                                if (!_activeRoute!.targetBranches
+                                    .contains(resolvedFinalBranch))
+                                  resolvedFinalBranch,
                               ],
                             );
 
-                            await BranchRouteStorage.saveToHistory(completedRoute);
+                            await BranchRouteStorage.saveToHistory(
+                                completedRoute);
                             await BranchRouteTrackerService.instance.stop();
                             await BranchRouteStorage.clearActiveRoute();
-                            BranchRouteStorage.syncRouteToServer(completedRoute, widget.api);
+                            BranchRouteStorage.syncRouteToServer(
+                                completedRoute, widget.api);
 
                             if (mounted) {
                               Navigator.pop(sheetContext);
                               Navigator.pop(context, true);
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
-                                  content: Text('បេសកកម្មត្រូវបានបញ្ចប់ និងរក្សាទុកដោយជោគជ័យ!'),
+                                  content: Text(
+                                      'បេសកកម្មត្រូវបានបញ្ចប់ និងរក្សាទុកដោយជោគជ័យ!'),
                                   backgroundColor: AppColors.customFF059669,
                                 ),
                               );
@@ -1667,8 +1862,10 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                     backgroundColor: AppColors.customFFE11D48,
                     foregroundColor: AppColors.white,
                     elevation: 0,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
                   ),
                 ),
               ),
@@ -1766,9 +1963,11 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                             ),
                             const Spacer(),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                color: AppColors.customFF059669.withValues(alpha: 0.15),
+                                color: AppColors.customFF059669
+                                    .withValues(alpha: 0.15),
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: const Text(
@@ -1785,7 +1984,10 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                         const SizedBox(height: 2),
                         Text(
                           'សម្រាប់ចេញបំពេញការងារខ្លីៗ (ជួបភ្ញៀវ, ទិញសម្ភារៈ, ធនាគារ...) ហើយត្រឡប់មកហាងដើមវិញ។\n(Quick external errands & return to origin shop)',
-                          style: TextStyle(fontSize: 11, color: theme.mutedText, height: 1.3),
+                          style: TextStyle(
+                              fontSize: 11,
+                              color: theme.mutedText,
+                              height: 1.3),
                         ),
                       ],
                     ),
@@ -1842,7 +2044,10 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                         const SizedBox(height: 2),
                         Text(
                           'សម្រាប់ចុះបំពេញការងារឆ្លងកាត់ច្រើនសាខា (A ➔ B ➔ C...) មិនប្រាកដថាមកវិញភ្លាមៗ។\n(Sequential travel across multiple branches)',
-                          style: TextStyle(fontSize: 11, color: theme.mutedText, height: 1.3),
+                          style: TextStyle(
+                              fontSize: 11,
+                              color: theme.mutedText,
+                              height: 1.3),
                         ),
                       ],
                     ),
@@ -1871,19 +2076,26 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                     children: [
                       Text(
                         'សាខាចេញដំណើរ (Auto Branch)',
-                        style: TextStyle(fontSize: 10, color: theme.mutedText, fontWeight: FontWeight.w600),
+                        style: TextStyle(
+                            fontSize: 10,
+                            color: theme.mutedText,
+                            fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: 1),
                       Text(
                         _selectedOrigin,
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: theme.text),
+                        style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: theme.text),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
                     color: AppColors.customFF059669.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(6),
@@ -1891,11 +2103,15 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.check_circle_rounded, size: 10, color: AppColors.customFF059669),
+                      Icon(Icons.check_circle_rounded,
+                          size: 10, color: AppColors.customFF059669),
                       SizedBox(width: 3),
                       Text(
                         'ប្រព័ន្ធកំណត់ស្វ័យប្រវត្តិ',
-                        style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: AppColors.customFF059669),
+                        style: TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.customFF059669),
                       ),
                     ],
                   ),
@@ -1923,31 +2139,43 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                     children: [
                       Text(
                         'ម៉ោងចេញដំណើរ (Server Time)',
-                        style: TextStyle(fontSize: 10, color: theme.mutedText, fontWeight: FontWeight.w600),
+                        style: TextStyle(
+                            fontSize: 10,
+                            color: theme.mutedText,
+                            fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: 1),
                       Text(
                         DateFormat('hh:mm:ss a').format(_departureTime),
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: theme.text),
+                        style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: theme.text),
                       ),
                     ],
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                   decoration: BoxDecoration(
                     color: theme.accent.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: theme.accent.withValues(alpha: 0.3)),
+                    border:
+                        Border.all(color: theme.accent.withValues(alpha: 0.3)),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.cloud_done_rounded, size: 10, color: theme.accent),
+                      Icon(Icons.cloud_done_rounded,
+                          size: 10, color: theme.accent),
                       const SizedBox(width: 3),
                       Text(
                         'Server Time',
-                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: theme.accent),
+                        style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: theme.accent),
                       ),
                     ],
                   ),
@@ -1962,19 +2190,28 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
             children: [
               Text(
                 'គោលបំណងបេសកកម្ម (Mission Purpose) *',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: theme.text),
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: theme.text),
               ),
               const Spacer(),
-              if (_supportingPhotos.isNotEmpty || _supportingFiles.isNotEmpty || _supportingLinks.isNotEmpty)
+              if (_supportingPhotos.isNotEmpty ||
+                  _supportingFiles.isNotEmpty ||
+                  _supportingLinks.isNotEmpty)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
                     color: theme.accent.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
                     '${_supportingPhotos.length + _supportingFiles.length + _supportingLinks.length} ឯកសារភ្ជាប់ (Attachments)',
-                    style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: theme.accent),
+                    style: TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.bold,
+                        color: theme.accent),
                   ),
                 ),
             ],
@@ -1985,10 +2222,12 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
             minLines: 2,
             maxLines: 4,
             decoration: InputDecoration(
-              hintText: 'បញ្ចូលគោលបំណងបេសកកម្ម (ឧ. ចុះថតរូបផលិតផលថ្មី, ជួបអតិថិជន...) / Mission purpose...',
+              hintText:
+                  'បញ្ចូលគោលបំណងបេសកកម្ម (ឧ. ចុះថតរូបផលិតផលថ្មី, ជួបអតិថិជន...) / Mission purpose...',
               prefixIcon: Padding(
                 padding: const EdgeInsets.only(bottom: 24),
-                child: Icon(Icons.assignment_outlined, color: theme.accent, size: 20),
+                child: Icon(Icons.assignment_outlined,
+                    color: theme.accent, size: 20),
               ),
             ),
             validator: (val) {
@@ -2017,12 +2256,14 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                 // 1. Image (with compression)
                 TextButton.icon(
                   onPressed: _pickSupportingImage,
-                  icon: const Icon(Icons.add_photo_alternate_outlined, size: 16),
+                  icon:
+                      const Icon(Icons.add_photo_alternate_outlined, size: 16),
                   label: const Text('រូបភាព', style: TextStyle(fontSize: 12)),
                   style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                     foregroundColor: theme.accent,
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   ),
                 ),
                 // 2. File
@@ -2033,29 +2274,36 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                   style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                     foregroundColor: theme.accent,
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   ),
                 ),
                 // 3. Emoji
                 TextButton.icon(
-                  onPressed: () => setState(() => _showEmojiTray = !_showEmojiTray),
+                  onPressed: () =>
+                      setState(() => _showEmojiTray = !_showEmojiTray),
                   icon: const Icon(Icons.emoji_emotions_outlined, size: 16),
                   label: const Text('Emoji', style: TextStyle(fontSize: 12)),
                   style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
-                    foregroundColor: _showEmojiTray ? AppColors.customFF059669 : theme.accent,
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    foregroundColor: _showEmojiTray
+                        ? AppColors.customFF059669
+                        : theme.accent,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   ),
                 ),
                 // 4. Link
                 TextButton.icon(
                   onPressed: _addSupportingLink,
                   icon: const Icon(Icons.link_rounded, size: 16),
-                  label: const Text('តំណភ្ជាប់', style: TextStyle(fontSize: 12)),
+                  label:
+                      const Text('តំណភ្ជាប់', style: TextStyle(fontSize: 12)),
                   style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                     foregroundColor: theme.accent,
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   ),
                 ),
               ],
@@ -2081,7 +2329,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                         onTap: () => _insertEmoji(em),
                         borderRadius: BorderRadius.circular(6),
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 5, vertical: 3),
                           child: Text(em, style: const TextStyle(fontSize: 20)),
                         ),
                       ),
@@ -2092,7 +2341,9 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
           ],
 
           // Supporting Attachments Preview
-          if (_supportingPhotos.isNotEmpty || _supportingFiles.isNotEmpty || _supportingLinks.isNotEmpty) ...[
+          if (_supportingPhotos.isNotEmpty ||
+              _supportingFiles.isNotEmpty ||
+              _supportingLinks.isNotEmpty) ...[
             const SizedBox(height: 8),
             // Attached Images
             if (_supportingPhotos.isNotEmpty) ...[
@@ -2116,8 +2367,10 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                           top: -6,
                           right: -6,
                           child: IconButton(
-                            icon: const Icon(Icons.cancel, color: AppColors.customFFE11D48, size: 18),
-                            onPressed: () => setState(() => _supportingPhotos.removeAt(i)),
+                            icon: const Icon(Icons.cancel,
+                                color: AppColors.customFFE11D48, size: 18),
+                            onPressed: () =>
+                                setState(() => _supportingPhotos.removeAt(i)),
                           ),
                         ),
                       ],
@@ -2132,27 +2385,35 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
                     color: theme.colors.cardColor,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: theme.accent.withValues(alpha: 0.15)),
+                    border:
+                        Border.all(color: theme.accent.withValues(alpha: 0.15)),
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.insert_drive_file_outlined, size: 16, color: theme.accent),
+                      Icon(Icons.insert_drive_file_outlined,
+                          size: 16, color: theme.accent),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
                           _supportingFiles[i].split('/').last,
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: theme.text),
+                          style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: theme.text),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       IconButton(
                         visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.close_rounded, size: 14, color: AppColors.customFFE11D48),
-                        onPressed: () => setState(() => _supportingFiles.removeAt(i)),
+                        icon: const Icon(Icons.close_rounded,
+                            size: 14, color: AppColors.customFFE11D48),
+                        onPressed: () =>
+                            setState(() => _supportingFiles.removeAt(i)),
                       ),
                     ],
                   ),
@@ -2164,11 +2425,13 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
                     color: theme.colors.cardColor,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: theme.accent.withValues(alpha: 0.15)),
+                    border:
+                        Border.all(color: theme.accent.withValues(alpha: 0.15)),
                   ),
                   child: Row(
                     children: [
@@ -2177,14 +2440,19 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                       Expanded(
                         child: Text(
                           _supportingLinks[i],
-                          style: TextStyle(fontSize: 11, color: theme.accent, decoration: TextDecoration.underline),
+                          style: TextStyle(
+                              fontSize: 11,
+                              color: theme.accent,
+                              decoration: TextDecoration.underline),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       IconButton(
                         visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.close_rounded, size: 14, color: AppColors.customFFE11D48),
-                        onPressed: () => setState(() => _supportingLinks.removeAt(i)),
+                        icon: const Icon(Icons.close_rounded,
+                            size: 14, color: AppColors.customFFE11D48),
+                        onPressed: () =>
+                            setState(() => _supportingLinks.removeAt(i)),
                       ),
                     ],
                   ),
@@ -2198,7 +2466,10 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
             width: double.infinity,
             child: ElevatedButton.icon(
               icon: _actionLoading
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2))
                   : Icon(
                       _selectedMode == 'round_trip'
                           ? Icons.replay_circle_filled_rounded
@@ -2206,16 +2477,17 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                       size: 20,
                     ),
               label: Text(
-                _selectedMode == 'round_trip'
-                    ? 'ចេញក្រៅ'
-                    : 'ចាប់ផ្តើមបេសកកម្ម',
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                _selectedMode == 'round_trip' ? 'ចេញក្រៅ' : 'ចាប់ផ្តើមបេសកកម្ម',
+                style:
+                    const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
               ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: theme.accent,
-                foregroundColor: theme.colors.isDark ? AppColors.black : AppColors.white,
+                foregroundColor:
+                    theme.colors.isDark ? AppColors.black : AppColors.white,
                 padding: const EdgeInsets.symmetric(vertical: 13),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
               ),
               onPressed: _actionLoading ? null : _startMission,
             ),
@@ -2241,7 +2513,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
     return _buildMultiBranchProcessingView(theme, route);
   }
 
-  Widget _buildRoundTripProcessingView(EnterpriseTheme theme, BranchRoute route) {
+  Widget _buildRoundTripProcessingView(
+      EnterpriseTheme theme, BranchRoute route) {
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       children: [
@@ -2257,7 +2530,9 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
               ],
             ),
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.customFF059669.withValues(alpha: 0.5), width: 1.5),
+            border: Border.all(
+                color: AppColors.customFF059669.withValues(alpha: 0.5),
+                width: 1.5),
             boxShadow: [
               BoxShadow(
                 color: AppColors.customFF059669.withValues(alpha: 0.15),
@@ -2306,21 +2581,27 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
               ),
               const SizedBox(height: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
                   color: AppColors.customFF059669.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.customFF059669.withValues(alpha: 0.35)),
+                  border: Border.all(
+                      color: AppColors.customFF059669.withValues(alpha: 0.35)),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.storefront_rounded, size: 14, color: AppColors.customFF059669),
+                    const Icon(Icons.storefront_rounded,
+                        size: 14, color: AppColors.customFF059669),
                     const SizedBox(width: 4),
                     Flexible(
                       child: Text(
                         'ចេញពី៖ ${route.originBranch}',
-                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.customFF059669),
+                        style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.customFF059669),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -2330,7 +2611,10 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
               const SizedBox(height: 4),
               Text(
                 'សកម្មភាពបន្ទាប់៖ ចុច "ត្រឡប់មកដល់ហាងវិញ" ពេលមកដល់ (Next: Tap Return when back)',
-                style: TextStyle(fontSize: 10, color: theme.mutedText, fontWeight: FontWeight.w500),
+                style: TextStyle(
+                    fontSize: 10,
+                    color: theme.mutedText,
+                    fontWeight: FontWeight.w500),
               ),
             ],
           ),
@@ -2377,15 +2661,22 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                         const SizedBox(height: 2),
                         Text(
                           'ចេញពី៖ ${route.originBranch}',
-                          style: TextStyle(fontSize: 11, color: theme.mutedText),
+                          style:
+                              TextStyle(fontSize: 11, color: theme.mutedText),
                         ),
                         Text(
                           'គោលដៅ៖ ត្រឡប់មក ${route.originBranch} វិញ',
-                          style: TextStyle(fontSize: 11, color: AppColors.customFF059669, fontWeight: FontWeight.w600),
+                          style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.customFF059669,
+                              fontWeight: FontWeight.w600),
                         ),
                         Text(
                           'ម៉ោងចេញ៖ ${DateFormat('hh:mm a').format(route.startTime)}',
-                          style: TextStyle(fontSize: 11, color: theme.accent, fontWeight: FontWeight.w600),
+                          style: TextStyle(
+                              fontSize: 11,
+                              color: theme.accent,
+                              fontWeight: FontWeight.w600),
                         ),
                       ],
                     ),
@@ -2402,7 +2693,11 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
           width: double.infinity,
           child: ElevatedButton.icon(
             icon: _actionLoading
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.white))
                 : const Icon(Icons.camera_front_rounded, size: 20),
             label: const Text(
               'ត្រឡប់មកដល់ហាងវិញ',
@@ -2412,7 +2707,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
               backgroundColor: AppColors.customFF059669,
               foregroundColor: AppColors.white,
               padding: const EdgeInsets.symmetric(vertical: 13),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
               elevation: 1,
             ),
             onPressed: _actionLoading ? null : _completeRoundTripReturn,
@@ -2423,7 +2719,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
     );
   }
 
-  Widget _buildMultiBranchProcessingView(EnterpriseTheme theme, BranchRoute route) {
+  Widget _buildMultiBranchProcessingView(
+      EnterpriseTheme theme, BranchRoute route) {
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       children: [
@@ -2439,7 +2736,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
               ],
             ),
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: theme.accent.withValues(alpha: 0.5), width: 1.5),
+            border: Border.all(
+                color: theme.accent.withValues(alpha: 0.5), width: 1.5),
             boxShadow: [
               BoxShadow(
                 color: theme.accent.withValues(alpha: 0.15),
@@ -2458,7 +2756,9 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                     height: 8,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: route.isDeparted ? Colors.orange : AppColors.customFF059669,
+                      color: route.isDeparted
+                          ? Colors.orange
+                          : AppColors.customFF059669,
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -2490,21 +2790,27 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
               // State Machine Status Badge
               if (route.isDeparted) ...[
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
                     color: Colors.orange.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: Colors.orange.withValues(alpha: 0.35)),
+                    border: Border.all(
+                        color: Colors.orange.withValues(alpha: 0.35)),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.directions_car_rounded, size: 14, color: Colors.orange),
+                      const Icon(Icons.directions_car_rounded,
+                          size: 14, color: Colors.orange),
                       const SizedBox(width: 4),
                       Flexible(
                         child: Text(
                           '🚗 កំពុងធ្វើដំណើរ (ចេញពី៖ ${route.currentBranchName})',
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.orange),
+                          style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.orange),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -2514,25 +2820,35 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                 const SizedBox(height: 4),
                 Text(
                   'សកម្មភាពបន្ទាប់៖ ចុច "មកដល់សាខា" ពេលទៅដល់ ឬ "បញ្ចប់" នៅខាងលើស្តាំ (Next: Tap Arrive or Finish)',
-                  style: TextStyle(fontSize: 10, color: theme.mutedText, fontWeight: FontWeight.w500),
+                  style: TextStyle(
+                      fontSize: 10,
+                      color: theme.mutedText,
+                      fontWeight: FontWeight.w500),
                 ),
               ] else ...[
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
                     color: AppColors.customFF059669.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.customFF059669.withValues(alpha: 0.35)),
+                    border: Border.all(
+                        color:
+                            AppColors.customFF059669.withValues(alpha: 0.35)),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.storefront_rounded, size: 14, color: AppColors.customFF059669),
+                      const Icon(Icons.storefront_rounded,
+                          size: 14, color: AppColors.customFF059669),
                       const SizedBox(width: 4),
                       Flexible(
                         child: Text(
                           '🏬 បានមកដល់៖ ${route.currentBranchName}',
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.customFF059669),
+                          style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.customFF059669),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -2542,7 +2858,10 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                 const SizedBox(height: 4),
                 Text(
                   'សកម្មភាពបន្ទាប់៖ ចុច "ចេញបន្ត" ឬ "បញ្ចប់" នៅខាងលើស្តាំ (Next: Tap Depart or Finish)',
-                  style: TextStyle(fontSize: 10, color: theme.mutedText, fontWeight: FontWeight.w500),
+                  style: TextStyle(
+                      fontSize: 10,
+                      color: theme.mutedText,
+                      fontWeight: FontWeight.w500),
                 ),
               ],
             ],
@@ -2589,11 +2908,15 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                         const SizedBox(height: 2),
                         Text(
                           'ចេញពី៖ ${route.originBranch}',
-                          style: TextStyle(fontSize: 11, color: theme.mutedText),
+                          style:
+                              TextStyle(fontSize: 11, color: theme.mutedText),
                         ),
                         Text(
                           'ម៉ោងចេញ៖ ${DateFormat('hh:mm a').format(route.startTime)}',
-                          style: TextStyle(fontSize: 11, color: theme.accent, fontWeight: FontWeight.w600),
+                          style: TextStyle(
+                              fontSize: 11,
+                              color: theme.accent,
+                              fontWeight: FontWeight.w600),
                         ),
                       ],
                     ),
@@ -2633,7 +2956,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
               child: Text(
                 'មិនទាន់មានការ Check-in សាខានៅឡើយទេ។\nចុច "មកដល់សាខា" ពេលទៅដល់សាខាបន្ទាប់!\n(No check-ins yet. Tap "Arrive at Branch" upon arrival!)',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11, color: theme.mutedText, height: 1.3),
+                style: TextStyle(
+                    fontSize: 11, color: theme.mutedText, height: 1.3),
               ),
             ),
           )
@@ -2658,7 +2982,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                 backgroundColor: AppColors.customFF059669,
                 foregroundColor: AppColors.white,
                 padding: const EdgeInsets.symmetric(vertical: 13),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
               ),
               onPressed: () => _openArrivalSheet(isFinish: false),
             ),
@@ -2677,7 +3002,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                 backgroundColor: Colors.orange.shade700,
                 foregroundColor: AppColors.white,
                 padding: const EdgeInsets.symmetric(vertical: 13),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
               ),
               onPressed: _confirmDepartureFromCurrentBranch,
             ),
@@ -2688,7 +3014,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
     );
   }
 
-  Widget _buildCheckpointCard(RouteCheckpoint cp, int index, EnterpriseTheme theme) {
+  Widget _buildCheckpointCard(
+      RouteCheckpoint cp, int index, EnterpriseTheme theme) {
     final isArrival = cp.isArrival;
     final color = isArrival ? AppColors.customFF059669 : Colors.orange;
 
@@ -2708,7 +3035,9 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                 radius: 12,
                 backgroundColor: color,
                 child: Icon(
-                  isArrival ? Icons.storefront_rounded : Icons.directions_car_rounded,
+                  isArrival
+                      ? Icons.storefront_rounded
+                      : Icons.directions_car_rounded,
                   size: 13,
                   color: AppColors.white,
                 ),
@@ -2722,7 +3051,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
                 ),
                 child: Text(
                   isArrival ? 'មកដល់' : 'ចេញដំណើរ',
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: color),
+                  style: TextStyle(
+                      fontSize: 10, fontWeight: FontWeight.w800, color: color),
                 ),
               ),
               const SizedBox(width: 8),
@@ -2739,7 +3069,10 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
               ),
               Text(
                 DateFormat('hh:mm a').format(cp.arrivedAt),
-                style: TextStyle(fontSize: 11, color: theme.mutedText, fontWeight: FontWeight.w600),
+                style: TextStyle(
+                    fontSize: 11,
+                    color: theme.mutedText,
+                    fontWeight: FontWeight.w600),
               ),
             ],
           ),
@@ -2749,7 +3082,8 @@ class _BranchMissionEditorState extends State<BranchMissionEditor> {
               padding: const EdgeInsets.only(left: 32),
               child: Text(
                 cp.notes,
-                style: TextStyle(fontSize: 12, color: theme.text.withValues(alpha: 0.9)),
+                style: TextStyle(
+                    fontSize: 12, color: theme.text.withValues(alpha: 0.9)),
               ),
             ),
           ],

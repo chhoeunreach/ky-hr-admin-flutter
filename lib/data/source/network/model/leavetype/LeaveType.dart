@@ -10,12 +10,15 @@ class LeaveType {
   });
 
   factory LeaveType.fromJson(dynamic json) {
+    final id = json['leave_type_id']?.toString() ?? '';
+    final slug =
+        (json['leave_type_slug'] ?? json['leave_type_slug '])?.toString() ?? '';
+    final name = json['leave_type_name']?.toString().trim() ?? '';
     return LeaveType(
-        leaveTypeId: json['leave_type_id']?.toString() ?? "0",
-        leaveTypeName: json['leave_type_name']?.toString() ?? "Time Leave",
-        leaveTypeSlug:
-            (json['leave_type_slug'] ?? json['leave_type_slug '])?.toString() ??
-                "",
+        leaveTypeId: id,
+        leaveTypeName:
+            name.isNotEmpty ? name : (id == '0' ? 'Time Leave' : slug),
+        leaveTypeSlug: slug,
         leaveTypeStatus: json['leave_type_status'] ?? false,
         earlyExit: json['early_exit'] ?? false,
         totalLeaveAllocated: json['total_leave_allocated']?.toString() ?? "0",

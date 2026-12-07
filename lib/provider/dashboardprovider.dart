@@ -125,8 +125,8 @@ class DashboardProvider with ChangeNotifier {
         .where((entry) => entry.value.contains(zone))
         .map((entry) => entry.key)
         .toList();
-    menus.sort((left, right) =>
-        mobileMenuPosition(left, zone).compareTo(mobileMenuPosition(right, zone)));
+    menus.sort((left, right) => mobileMenuPosition(left, zone)
+        .compareTo(mobileMenuPosition(right, zone)));
     return menus;
   }
 
@@ -278,13 +278,13 @@ class DashboardProvider with ChangeNotifier {
           mobileLayout = mobileLayoutConfigured
               ? Map<String, List<String>>.fromEntries(
                   rawLayout.entries.map((entry) => MapEntry(
-                    entry.key.toString(),
-                    entry.value is List
-                        ? (entry.value as List)
-                            .map((zone) => zone.toString())
-                            .toList()
-                        : <String>[],
-                  )),
+                        entry.key.toString(),
+                        entry.value is List
+                            ? (entry.value as List)
+                                .map((zone) => zone.toString())
+                                .toList()
+                            : <String>[],
+                      )),
                 )
               : <String, List<String>>{};
           final rawPositions = layoutPayload['positions'];
@@ -293,18 +293,21 @@ class DashboardProvider with ChangeNotifier {
                   rawPositions.entries.map((entry) {
                     final zonePositions = entry.value is Map
                         ? Map<String, int>.fromEntries(
-                            (entry.value as Map).entries.map((position) =>
-                                MapEntry(
-                                  position.key.toString(),
-                                  int.tryParse(position.value.toString()) ?? 0,
-                                )),
+                            (entry.value as Map)
+                                .entries
+                                .map((position) => MapEntry(
+                                      position.key.toString(),
+                                      int.tryParse(position.value.toString()) ??
+                                          0,
+                                    )),
                           )
                         : <String, int>{};
                     return MapEntry(entry.key.toString(), zonePositions);
                   }),
                 )
               : <String, Map<String, int>>{};
-          mobileLayoutInitialTab = layoutPayload['initial_tab']?.toString() ?? 'home';
+          mobileLayoutInitialTab =
+              layoutPayload['initial_tab']?.toString() ?? 'home';
           await preferences.cacheRoleMobileLayout(
             mobileLayoutConfigured,
             mobileLayout,
@@ -802,7 +805,10 @@ class DashboardProvider with ChangeNotifier {
       lat: lat,
       lon: lon,
       radiusMeters: radius,
-      radiusEnabled: radiusEnabled ?? true,
+      // Attendance responses can include branch coordinates without echoing
+      // the radius toggle. Preserve the dashboard's admin setting in that
+      // case instead of silently turning geofence enforcement back on.
+      radiusEnabled: radiusEnabled ?? isWorkspaceRadiusEnabled,
     );
   }
 
@@ -924,10 +930,11 @@ class DashboardProvider with ChangeNotifier {
     unawaited(preferences.setFeatures(featureList));
   }
 
-  Future<bool> getCheckInStatus() async {
+  Future<bool> getCheckInStatus({bool forceHighAccuracy = false}) async {
     try {
       final now = DateTime.now();
-      if (_lastLocationRefreshAt != null &&
+      if (!forceHighAccuracy &&
+          _lastLocationRefreshAt != null &&
           now.difference(_lastLocationRefreshAt!) < _locationCacheTtl &&
           (locationStatus['latitude'] ?? 0) != 0.0 &&
           (locationStatus['longitude'] ?? 0) != 0.0) {
@@ -941,7 +948,7 @@ class DashboardProvider with ChangeNotifier {
       final Preferences preferences = Preferences();
       final position = await LocationStatus().determinePosition(
         await preferences.getWorkSpace(),
-        forceHighAccuracy: true,
+        forceHighAccuracy: forceHighAccuracy,
       );
 
       locationStatus.update('latitude', (value) => position.latitude);
@@ -967,7 +974,7 @@ class DashboardProvider with ChangeNotifier {
   }
 
   Future<bool> _shouldEnforceWorkspaceLocation() async {
-    if (isLocationEnabled) {
+    if (isLocationEnabled || isWorkspaceRadiusEnabled) {
       return true;
     }
     try {
@@ -1315,16 +1322,13 @@ class DashboardProvider with ChangeNotifier {
       'Authorization': 'Bearer $token'
     };
 
-    final shouldEnforce = await _shouldEnforceWorkspaceLocation();
-    if (type == "wifi" || shouldEnforce) {
-      await getCheckInStatus();
-    }
+    // The radius toggle controls distance enforcement, not whether attendance
+    // records a genuine device location. Every attendance method needs a fresh
+    // GPS fix; only the radius check itself is optional.
+    await getCheckInStatus(forceHighAccuracy: true);
 
-    final shouldSendCoordinates = type == "wifi" || shouldEnforce;
-    final latitude =
-        shouldSendCoordinates ? locationStatus['latitude'].toString() : "0";
-    final longitude =
-        shouldSendCoordinates ? locationStatus['longitude'].toString() : "0";
+    final latitude = locationStatus['latitude'].toString();
+    final longitude = locationStatus['longitude'].toString();
 
     final deviceDetails = await AppDeviceInfo.getDetails();
     final body = {

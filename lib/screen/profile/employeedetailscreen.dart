@@ -224,8 +224,45 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
         'branch': profile.branch,
         'department': profile.department,
         'employment_type': profile.employment_type,
-        'joined_date': profile.joining_date,
+        'first_joining_date': profile.first_joining_date.isNotEmpty
+            ? profile.first_joining_date
+            : profile.joining_date,
+        'current_joining_date': profile.current_joining_date,
+        'total_employed_days': profile.total_employed_days,
       }),
+      if (profile.employment_history_may_be_incomplete)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Text(
+            _label('legacy_history_note'),
+            style: const TextStyle(color: AppColors.white70, fontSize: 12),
+          ),
+        ),
+      if (profile.employment_periods.length > 1 ||
+          (profile.employment_periods.isNotEmpty &&
+              !profile.employment_periods
+                  .any((period) => period.isCurrent))) ...[
+        _heading('employment_history'),
+        for (final period in profile.employment_periods)
+          Card(
+            shape: ButtonBorder(),
+            color: AppColors.white10,
+            elevation: 0,
+            child: ListTile(
+              dense: true,
+              leading: Icon(
+                period.isCurrent
+                    ? Icons.work_history_rounded
+                    : Icons.history_rounded,
+                color: AppColors.white70,
+              ),
+              title: Text(period.startDate),
+              subtitle: Text(period.isCurrent
+                  ? _label('current')
+                  : '${_label('to_date')}: ${period.endDate.isEmpty ? '—' : period.endDate}'),
+            ),
+          ),
+      ],
       if (profile.all_awards.isNotEmpty) ...[
         _heading('achievements'),
         for (final award in profile.all_awards)

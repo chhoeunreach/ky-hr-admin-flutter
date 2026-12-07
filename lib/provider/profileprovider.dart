@@ -126,7 +126,21 @@ class ProfileProvider with ChangeNotifier {
     }
 
     _profile.dob = displayDate(profile.dob);
-    _profile.joinedDate = displayDate(profile.joiningDate);
+    _profile.joinedDate = displayDate(profile.firstJoiningDate.isNotEmpty
+        ? profile.firstJoiningDate
+        : profile.joiningDate);
+    _profile.firstJoinedDate = _profile.joinedDate;
+    _profile.currentJoinedDate = displayDate(profile.currentJoiningDate);
+    _profile.totalEmploymentDays = profile.totalEmployedDays;
+    _profile.employmentHistoryMayBeIncomplete =
+        profile.employmentHistoryMayBeIncomplete;
+    _profile.employmentPeriods = profile.employmentPeriods
+        .map((period) => {
+              'start_date': displayDate(period.startDate),
+              'end_date': displayDate(period.endDate),
+              'is_current': period.isCurrent.toString(),
+            })
+        .toList();
 
     notifyListeners();
   }

@@ -12,28 +12,38 @@ class Profile {
   String bankName;
   String bankNumber;
   String joinedDate;
+  String firstJoinedDate;
+  String currentJoinedDate;
+  List<Map<String, String>> employmentPeriods;
+  String totalEmploymentDays;
+  bool employmentHistoryMayBeIncomplete;
   String department;
   String branch;
   String bank_type;
   String employment_type;
 
-  Profile(
-      {required this.id,
-      required this.avatar,
-      required this.name,
-      required this.username,
-      required this.email,
-      required this.post,
-      required this.phone,
-      required this.dob,
-      required this.gender,
-      required this.address,
-      required this.bankName,
-      required this.bankNumber,
-      required this.joinedDate,
-      required this.department,
-      required this.branch,
-      required this.bank_type,
-      required this.employment_type,
-      });
+  Profile({
+    required this.id,
+    required this.avatar,
+    required this.name,
+    required this.username,
+    required this.email,
+    required this.post,
+    required this.phone,
+    required this.dob,
+    required this.gender,
+    required this.address,
+    required this.bankName,
+    required this.bankNumber,
+    required this.joinedDate,
+    this.firstJoinedDate = '',
+    this.currentJoinedDate = '',
+    this.employmentPeriods = const [],
+    this.totalEmploymentDays = '',
+    this.employmentHistoryMayBeIncomplete = false,
+    required this.department,
+    required this.branch,
+    required this.bank_type,
+    required this.employment_type,
+  });
 }

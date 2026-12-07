@@ -9,6 +9,7 @@ import 'package:cnattendance/widget/customalertdialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:flutter_translate/flutter_translate.dart';
+import 'package:cnattendance/utils/locationstatus.dart';
 import 'package:provider/provider.dart';
 import 'package:cnattendance/widget/buttonborder.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
@@ -97,15 +98,8 @@ class AttendanceBottomSheetState extends State<AttedanceBottomSheet> {
         isLoading = false;
       });
       Navigator.pop(context);
-      showDialog(
-        context: rootContext,
-        builder: (context) {
-          return Dialog(
-            child: CustomAlertDialog(
-                extra == null ? message : '$message\n\n$extra'),
-          );
-        },
-      );
+      _showAttendanceError(
+          rootContext, extra == null ? message : '$message\n\n$extra');
     }
   }
 
@@ -184,15 +178,8 @@ class AttendanceBottomSheetState extends State<AttedanceBottomSheet> {
       setState(() {
         isLoading = false;
       });
-      showDialog(
-        context: rootContext,
-        builder: (context) {
-          return Dialog(
-            child: CustomAlertDialog(
-                extra == null ? message : '$message\n\n$extra'),
-          );
-        },
-      );
+      _showAttendanceError(
+          rootContext, extra == null ? message : '$message\n\n$extra');
     }
   }
 
@@ -376,6 +363,21 @@ class AttendanceBottomSheetState extends State<AttedanceBottomSheet> {
           ),
         ),
       ),
+    );
+  }
+
+  void _showAttendanceError(BuildContext context, String message) {
+    final normalized = message.toLowerCase();
+    if (!normalized.contains('outside') &&
+        (normalized.contains('location') ||
+            normalized.contains('gps') ||
+            normalized.contains('permission'))) {
+      unawaited(showLocationSettingsPrompt(context, message: message));
+      return;
+    }
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(child: CustomAlertDialog(message)),
     );
   }
 }

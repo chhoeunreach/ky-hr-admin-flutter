@@ -1,4 +1,5 @@
 import 'package:cnattendance/provider/dashboardprovider.dart';
+import 'package:cnattendance/provider/leaveprovider.dart';
 import 'package:cnattendance/theme/enterprise_theme.dart';
 import 'package:cnattendance/widget/leavescreen/earlyleavesheet.dart';
 import 'package:cnattendance/widget/leavescreen/issueleavesheet.dart';
@@ -11,11 +12,14 @@ class LeaveButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final provider = Provider.of<DashboardProvider>(context);
+    final hasRequestableTypes =
+        context.watch<LeaveProvider>().requestableLeaveTypes.isNotEmpty;
     final enterprise = EnterpriseTheme.of(context);
     return Row(
       children: [
-        if (provider.features['mobile.function.Leave.saveLeaveRequestDetail'] ==
-            '1')
+        if (hasRequestableTypes &&
+            provider.features['mobile.function.Leave.saveLeaveRequestDetail'] ==
+                '1')
           Expanded(
               child: Padding(
             padding: const EdgeInsets.only(right: 4),

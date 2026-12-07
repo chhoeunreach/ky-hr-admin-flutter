@@ -1,4 +1,3 @@
-import 'package:cnattendance/model/leave.dart';
 import 'package:cnattendance/provider/leaveprovider.dart';
 import 'package:cnattendance/theme/enterprise_theme.dart';
 import 'package:cnattendance/utils/navigationservice.dart';
@@ -7,6 +6,7 @@ import 'package:cnattendance/widget/customalertdialog.dart';
 import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
+import 'package:flutter_translate/flutter_translate.dart';
 import 'package:intl/intl.dart';
 import 'package:nepali_date_picker/nepali_date_picker.dart' as picker;
 import 'package:nepali_date_picker/nepali_date_picker.dart';
@@ -19,7 +19,7 @@ class IssueLeaveSheet extends StatefulWidget {
 }
 
 class IssueLeaveSheetState extends State<IssueLeaveSheet> {
-  Leave? selectedValue;
+  int? selectedLeaveTypeId;
 
   bool isLoading = false;
 
@@ -31,29 +31,31 @@ class IssueLeaveSheetState extends State<IssueLeaveSheet> {
   DateTime endNepaliDate = DateTime.now();
 
   void issueLeave() async {
+    final provider = context.read<LeaveProvider>();
+    final leaveTypeId = selectedLeaveTypeId;
     if (endDate.text.isNotEmpty &&
         startDate.text.isNotEmpty &&
         reason.text.isNotEmpty &&
-        selectedValue != null) {
+        leaveTypeId != null &&
+        provider.requestableLeaveTypes
+            .any((leave) => leave.id == leaveTypeId)) {
       try {
-        final isAd =
-            await Provider.of<LeaveProvider>(context, listen: false).isAd();
+        final isAd = await provider.isAd();
         showLoader();
         isLoading = true;
-        final response =
-            await Provider.of<LeaveProvider>(context, listen: false).issueLeave(
-                isAd
-                    ? startDate.text
-                    : DateFormat('yyyy-MM-dd hh:mm:ss').format(startNepaliDate),
-                isAd
-                    ? startDate.text
-                    : DateFormat('yyyy-MM-dd hh:mm:ss').format(startNepaliDate),
-                isAd
-                    ? endDate.text
-                    : DateFormat('yyyy-MM-dd hh:mm:ss').format(endNepaliDate),
-                reason.text,
-                selectedValue!.id,
-                0);
+        final response = await provider.issueLeave(
+            isAd
+                ? startDate.text
+                : DateFormat('yyyy-MM-dd hh:mm:ss').format(startNepaliDate),
+            isAd
+                ? startDate.text
+                : DateFormat('yyyy-MM-dd hh:mm:ss').format(startNepaliDate),
+            isAd
+                ? endDate.text
+                : DateFormat('yyyy-MM-dd hh:mm:ss').format(endNepaliDate),
+            reason.text,
+            leaveTypeId,
+            0);
 
         if (!mounted) {
           return;
@@ -103,6 +105,7 @@ class IssueLeaveSheetState extends State<IssueLeaveSheet> {
   @override
   Widget build(BuildContext context) {
     final provider = Provider.of<LeaveProvider>(context);
+    final leaveTypes = provider.requestableLeaveTypes;
     final enterprise = EnterpriseTheme.of(context);
     return PopScope(
       canPop: !isLoading,
@@ -142,13 +145,13 @@ class IssueLeaveSheetState extends State<IssueLeaveSheet> {
               Container(
                   width: MediaQuery.of(context).size.width,
                   child: DropdownButtonHideUnderline(
-                    child: DropdownButton2(
+                    child: DropdownButton2<int>(
                       isExpanded: true,
                       hint: Row(
                         children: [
                           Expanded(
                             child: Text(
-                              'Select Leave Type',
+                              translate('leave_screen.select_leave_type'),
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.bold,
@@ -159,10 +162,9 @@ class IssueLeaveSheetState extends State<IssueLeaveSheet> {
                           ),
                         ],
                       ),
-                      items: provider.leaveList
-                          .where((element) => element.status)
-                          .map((item) => DropdownMenuItem<Leave>(
-                                value: item,
+                      items: leaveTypes
+                          .map((item) => DropdownMenuItem<int>(
+                                value: item.id,
                                 child: Text(
                                   item.name,
                                   style: TextStyle(
@@ -170,16 +172,17 @@ class IssueLeaveSheetState extends State<IssueLeaveSheet> {
                                     fontWeight: FontWeight.bold,
                                     color: enterprise.text,
                                   ),
+                                  maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ))
                           .toList(),
-                      value: selectedValue,
+                      value: leaveTypes
+                              .any((leave) => leave.id == selectedLeaveTypeId)
+                          ? selectedLeaveTypeId
+                          : null,
                       onChanged: (value) {
-                        selectedValue = value;
-                        if (selectedValue != null) {
-                          setState(() {});
-                        }
+                        setState(() => selectedLeaveTypeId = value);
                       },
                       iconStyleData: IconStyleData(
                         icon: Icon(
@@ -192,7 +195,7 @@ class IssueLeaveSheetState extends State<IssueLeaveSheet> {
                       ),
                       buttonStyleData: ButtonStyleData(
                         height: 50,
-                        width: 160,
+                        width: double.infinity,
                         padding: const EdgeInsets.only(left: 14, right: 14),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(10),
@@ -214,7 +217,7 @@ class IssueLeaveSheetState extends State<IssueLeaveSheet> {
                         elevation: 8,
                       ),
                       menuItemStyleData: const MenuItemStyleData(
-                        height: 40,
+                        height: 48,
                         padding: EdgeInsets.only(left: 14, right: 14),
                       ),
                     ),

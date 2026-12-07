@@ -1,5 +1,6 @@
 import 'package:cnattendance/utils/app_update_payload.dart';
 import 'package:cnattendance/features/home_highlights/home_highlight_open_screen.dart';
+import 'package:cnattendance/features/community/flash_view_presenter.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -180,6 +181,10 @@ class PushNotificationService {
     if (highlightId != null && highlightId.isNotEmpty) {
       payload['home_highlight_id'] = highlightId;
     }
+    final flashViewId = message.data['flash_view_id']?.toString().trim();
+    if (flashViewId != null && flashViewId.isNotEmpty) {
+      payload['flash_view_id'] = flashViewId;
+    }
     return payload;
   }
 
@@ -298,6 +303,15 @@ class PushNotificationService {
     }
 
     final type = payload["type"];
+    if (type == 'flash_view') {
+      final flashViewId = int.tryParse(payload['flash_view_id'] ?? '');
+      final context = Get.overlayContext;
+      if (flashViewId != null && context != null) {
+        final opened = await FlashViewPresenter.showPending(context,
+            flashViewId: flashViewId);
+        if (opened) return;
+      }
+    }
     final highlightId = homeHighlightNotificationId(payload);
     if (highlightId != null) {
       Get.to(() => HomeHighlightOpenScreen(id: highlightId));

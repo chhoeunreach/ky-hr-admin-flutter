@@ -14,6 +14,7 @@ import 'package:cnattendance/services/server_status_service.dart';
 import 'package:cnattendance/theme/enterprise_theme.dart';
 import 'package:cnattendance/utils/attendance_verify_feedback.dart';
 import 'package:cnattendance/utils/constant.dart';
+import 'package:cnattendance/utils/locationstatus.dart';
 import 'package:cnattendance/utils/qr_scan_router.dart';
 import 'package:cnattendance/widget/attendance_selfie_camera.dart';
 import 'package:cnattendance/widget/attendance_bottom_sheet.dart';
@@ -268,9 +269,10 @@ class CheckAttendanceState extends State<CheckAttendance>
     final provider = context.read<DashboardProvider>();
     final royal = EnterpriseTheme.of(context).isRoyalBlueGold;
     if (!provider.isWorkspaceRadiusEnabled) {
-      if (!royal || !provider.isLocationEnabled) return true;
       try {
-        if (await provider.getCheckInStatus()) return mounted;
+        if (await provider.getCheckInStatus(forceHighAccuracy: true)) {
+          return mounted;
+        }
       } catch (error) {
         if (mounted) _showAttendanceWarning(error.toString());
         return false;
@@ -334,6 +336,15 @@ class CheckAttendanceState extends State<CheckAttendance>
   }
 
   void _showAttendanceWarning(String message) {
+    final normalized = message.toLowerCase();
+    final needsLocationSetup = !normalized.contains('outside') &&
+        (normalized.contains('location') ||
+            normalized.contains('gps') ||
+            normalized.contains('permission'));
+    if (needsLocationSetup) {
+      unawaited(showLocationSettingsPrompt(context, message: message));
+      return;
+    }
     showDialog(
       context: context,
       builder: (context) {

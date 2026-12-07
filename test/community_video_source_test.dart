@@ -33,6 +33,7 @@ class FakeVideoPlatform extends VideoPlayerPlatform {
   final positions = <int, Duration>{};
   bool failHls = false;
   bool failAll = false;
+  Size videoSize = const Size(640, 360);
   @override
   Future<void> init() async {}
   @override
@@ -54,7 +55,7 @@ class FakeVideoPlatform extends VideoPlayerPlatform {
         stream.add(VideoEvent(
             eventType: VideoEventType.initialized,
             duration: const Duration(seconds: 60),
-            size: const Size(640, 360)));
+            size: videoSize));
       }
     });
     return stream.stream;
@@ -144,6 +145,7 @@ void main() {
     Future<void> open(WidgetTester tester,
         {bool allowFullscreen = false,
         bool useVideoCache = false,
+        BoxFit previewFit = BoxFit.cover,
         double width = 300,
         String url = 'https://example.test/storage/community/clip.mp4',
         String? playbackUrl =
@@ -155,6 +157,7 @@ void main() {
                   child: CommunityMedia(
                       type: 'video',
                       allowFullscreen: allowFullscreen,
+                      previewFit: previewFit,
                       useVideoCache: useVideoCache,
                       url: url,
                       playbackUrl: playbackUrl)))));
@@ -403,10 +406,16 @@ void main() {
           messenger.setMockMethodCallHandler(SystemChannels.platform, null));
       final manager = FeedVideoAutoplayManager.instance..setMuted(true);
       addTearDown(() => manager.setMuted(true));
-      await open(tester, allowFullscreen: true);
-      final controller =
-          tester.widget<VideoPlayer>(find.byType(VideoPlayer)).controller;
+      platform.videoSize = const Size(360, 640);
+      await open(tester, allowFullscreen: true, previewFit: BoxFit.contain);
+      final video = find.byType(VideoPlayer);
+      final playerBoxFinder =
+          find.ancestor(of: video, matching: find.byType(FittedBox)).first;
+      FittedBox playerBox() => tester.widget<FittedBox>(playerBoxFinder);
+      final controller = tester.widget<VideoPlayer>(video).controller;
       expect(platform.sources, hasLength(1));
+      expect(playerBox().fit, BoxFit.contain);
+      expect(tester.getSize(playerBoxFinder).height, closeTo(568 * .64, 1));
       await controller.seekTo(const Duration(seconds: 12));
 
       await tester.tap(find.byTooltip('Play full screen'));
@@ -414,12 +423,13 @@ void main() {
       final fullscreen = tester.widget<VideoPlayer>(find.byType(VideoPlayer));
       expect(fullscreen.controller, same(controller));
       expect(controller.value.position, const Duration(seconds: 12));
-      expect(
-          find.ancestor(
-              of: find.byType(VideoPlayer),
-              matching: find.byWidgetPredicate((widget) =>
-                  widget is FittedBox && widget.fit == BoxFit.contain)),
-          findsOneWidget);
+      expect(playerBox().fit, BoxFit.contain);
+      await tester.tap(find.byTooltip('Fill screen'));
+      await tester.pump();
+      expect(playerBox().fit, BoxFit.cover);
+      await tester.tap(find.byTooltip('Fit to screen'));
+      await tester.pump();
+      expect(playerBox().fit, BoxFit.contain);
 
       manager.activate(Object());
       await tester.pump();

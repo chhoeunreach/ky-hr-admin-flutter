@@ -1,5 +1,37 @@
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_translate/flutter_translate.dart';
+
+Future<void> showLocationSettingsPrompt(
+  BuildContext context, {
+  required String message,
+}) async {
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      icon: const Icon(Icons.location_off_outlined),
+      title: Text(translate('attendance_messages.location_required')),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () async {
+            Navigator.pop(dialogContext);
+            await Geolocator.openAppSettings();
+          },
+          child: Text(translate('attendance_messages.open_app_settings')),
+        ),
+        FilledButton(
+          onPressed: () async {
+            Navigator.pop(dialogContext);
+            await Geolocator.openLocationSettings();
+          },
+          child: Text(translate('attendance_messages.open_location_settings')),
+        ),
+      ],
+    ),
+  );
+}
 
 class LocationStatus {
   Future<Position> determinePosition(String workspace,
