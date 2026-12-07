@@ -13,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:cnattendance/features/attendance/attendance_popup_video.dart';
 import 'package:cnattendance/provider/dashboardprovider.dart';
 import 'package:cnattendance/repositories/teamsheetrepository.dart';
 import 'package:cnattendance/services/database_helper.dart';
@@ -869,19 +870,28 @@ class _ActiveDeliveryScreenState extends State<ActiveDeliveryScreen> {
         if (response.status && attendanceStatus == 'checkOut') {
           setState(() => _hasCheckedOutAtBranch = true);
         }
-        showDialog(
+        await showDialog<void>(
           context: context,
           builder: (ctx) => Dialog(
             child: CustomAlertDialog(response.message),
           ),
         );
+        if (response.popupVideo != null && mounted) {
+          await AttendancePopupVideoPresenter.showIfPresent(
+            context,
+            response.popupVideo,
+          );
+        }
       }
     } catch (e) {
       if (mounted) {
         showDialog(
           context: context,
           builder: (ctx) => Dialog(
-            child: CustomAlertDialog('បរាជ័យក្នុងការស្កែនវត្តមាន៖ $e'),
+            child: CustomAlertDialog(
+              'បរាជ័យក្នុងការស្កែនវត្តមាន៖ $e',
+              showIssueGuide: true,
+            ),
           ),
         );
       }

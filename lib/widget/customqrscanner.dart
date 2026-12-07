@@ -1,3 +1,4 @@
+import 'package:cnattendance/features/attendance/attendance_popup_video.dart';
 import 'package:cnattendance/widget/buttonborder.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_translate/flutter_translate.dart';
@@ -86,18 +87,27 @@ class _CustomQrScannerDialogState extends State<_CustomQrScannerDialog> {
           child: MobileScanner(
             controller: _controller,
             onDetect: _onDetect,
-            errorBuilder: (context, error) => Center(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Text(
-                  translate(
-                      error.errorCode == MobileScannerErrorCode.permissionDenied
-                          ? 'royal.camera_required'
-                          : 'royal.camera_unavailable'),
-                  textAlign: TextAlign.center,
+            errorBuilder: (context, error) {
+              final errText = translate(
+                  error.errorCode == MobileScannerErrorCode.permissionDenied
+                      ? 'royal.camera_required'
+                      : 'royal.camera_unavailable');
+              return Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(errText, textAlign: TextAlign.center),
+                      IssueGuideVideoSlot(
+                        message: errText,
+                        errorCode: 'SELFIE_REQUIRED',
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ),
       ),

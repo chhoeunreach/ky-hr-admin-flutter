@@ -7,6 +7,7 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_translate/flutter_translate.dart';
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
+import 'package:cnattendance/features/attendance/attendance_popup_video.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
 
 class AttendanceSelfieCamera extends StatefulWidget {
@@ -235,13 +236,22 @@ class _AttendanceSelfieCameraState extends State<AttendanceSelfieCamera> {
     }
 
     if (_errorMessage != null) {
-      return Padding(
+      return SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Center(
-          child: Text(
-            _errorMessage!,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.white),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _errorMessage!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.white),
+              ),
+              IssueGuideVideoSlot(
+                message: _errorMessage!,
+                errorCode: 'SELFIE_REQUIRED',
+              ),
+            ],
           ),
         ),
       );

@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_translate/flutter_translate.dart';
 
+import 'package:cnattendance/features/attendance/attendance_popup_video.dart';
+
 Future<void> showLocationSettingsPrompt(
   BuildContext context, {
   required String message,
@@ -12,7 +14,22 @@ Future<void> showLocationSettingsPrompt(
     builder: (dialogContext) => AlertDialog(
       icon: const Icon(Icons.location_off_outlined),
       title: Text(translate('attendance_messages.location_required')),
-      content: Text(message),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420, maxHeight: 460),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(message),
+              IssueGuideVideoSlot(
+                message: message,
+                forceLocation: true,
+              ),
+            ],
+          ),
+        ),
+      ),
       actions: [
         TextButton(
           onPressed: () async {

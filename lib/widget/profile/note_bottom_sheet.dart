@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:cnattendance/features/attendance/attendance_popup_video.dart';
 import 'package:cnattendance/provider/dashboardprovider.dart';
 import 'package:cnattendance/services/attendance_sync_service.dart';
 import 'package:cnattendance/utils/attendance_verify_feedback.dart';
@@ -63,15 +64,21 @@ class NoteBottomSheetState extends State<NoteBottomSheet> {
       if (!mounted) return;
       setState(() {
         EasyLoading.dismiss(animation: true);
-        showDialog(
-          context: rootContext,
-          builder: (context) {
-            return Dialog(
-              child: CustomAlertDialog(response.message),
-            );
-          },
-        );
       });
+      await showDialog<void>(
+        context: rootContext,
+        builder: (context) {
+          return Dialog(
+            child: CustomAlertDialog(response.message),
+          );
+        },
+      );
+      if (response.popupVideo != null && rootContext.mounted) {
+        await AttendancePopupVideoPresenter.showIfPresent(
+          rootContext,
+          response.popupVideo,
+        );
+      }
     } catch (e) {
       final message = e.toString();
       if (_isOfflineQueueableError(e)) {
@@ -109,8 +116,11 @@ class NoteBottomSheetState extends State<NoteBottomSheet> {
           context: rootContext,
           builder: (context) {
             return Dialog(
-              child: CustomAlertDialog(attendanceVerifyFailureMessage(
-                  extra == null ? message : '$message\n\n$extra')),
+              child: CustomAlertDialog(
+                attendanceVerifyFailureMessage(
+                    extra == null ? message : '$message\n\n$extra'),
+                showIssueGuide: true,
+              ),
             );
           },
         );
@@ -256,16 +266,24 @@ class NoteBottomSheetState extends State<NoteBottomSheet> {
                                     EasyLoading.dismiss(animation: true);
                                     Navigator.pop(context);
                                     isLoading = false;
-                                    showDialog(
-                                      context: rootContext,
-                                      builder: (context) {
-                                        return Dialog(
-                                          child: CustomAlertDialog(
-                                              response.message),
-                                        );
-                                      },
-                                    );
                                   });
+                                  await showDialog<void>(
+                                    context: rootContext,
+                                    builder: (context) {
+                                      return Dialog(
+                                        child: CustomAlertDialog(
+                                            response.message),
+                                      );
+                                    },
+                                  );
+                                  if (response.popupVideo != null &&
+                                      rootContext.mounted) {
+                                    await AttendancePopupVideoPresenter
+                                        .showIfPresent(
+                                      rootContext,
+                                      response.popupVideo,
+                                    );
+                                  }
                                 }
                               } catch (e) {
                                 if (kDebugMode) debugPrint(e.toString());
@@ -315,10 +333,12 @@ class NoteBottomSheetState extends State<NoteBottomSheet> {
                                   builder: (context) {
                                     return Dialog(
                                       child: CustomAlertDialog(
-                                          attendanceVerifyFailureMessage(
-                                              extra == null
-                                                  ? message
-                                                  : '$message\n\n$extra')),
+                                        attendanceVerifyFailureMessage(
+                                            extra == null
+                                                ? message
+                                                : '$message\n\n$extra'),
+                                        showIssueGuide: true,
+                                      ),
                                     );
                                   },
                                 );

@@ -1,3 +1,4 @@
+import 'package:cnattendance/features/attendance/attendance_popup_video.dart';
 import 'package:cnattendance/features/community/flash_view_presenter.dart';
 import 'dart:async';
 
@@ -301,6 +302,7 @@ class HomeScreenState extends State<HomeScreen> {
           !(dashboardResponse.data.appVersionInfo?.isForceUpdate ?? false)) {
         await FlashViewPresenter.showPending(context);
       }
+      unawaited(AttendancePopupVideoPresenter.precacheActiveVideos());
       return 'loaded';
     } catch (_) {
       if (mounted && !_dashboardLoadFailed) {

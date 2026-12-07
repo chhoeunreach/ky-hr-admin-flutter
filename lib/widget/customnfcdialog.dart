@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:cnattendance/features/attendance/attendance_popup_video.dart';
 import 'package:cnattendance/provider/dashboardprovider.dart';
 import 'package:cnattendance/provider/morescreenprovider.dart';
 import 'package:cnattendance/utils/attendance_verify_feedback.dart';
@@ -86,15 +87,21 @@ class CustomDialogState extends State<CustomNfcDialog> {
       setState(() {
         EasyLoading.dismiss(animation: true);
         Navigator.pop(context);
-        showDialog(
-          context: rootContext,
-          builder: (context) {
-            return Dialog(
-              child: CustomAlertDialog(response.message),
-            );
-          },
-        );
       });
+      await showDialog<void>(
+        context: rootContext,
+        builder: (context) {
+          return Dialog(
+            child: CustomAlertDialog(response.message),
+          );
+        },
+      );
+      if (response.popupVideo != null && rootContext.mounted) {
+        await AttendancePopupVideoPresenter.showIfPresent(
+          rootContext,
+          response.popupVideo,
+        );
+      }
     } catch (e) {
       EasyLoading.dismiss(animation: true);
       final message = e.toString();
@@ -110,6 +117,7 @@ class CustomDialogState extends State<CustomNfcDialog> {
                 child: CustomAlertDialog(
                   failureMessage,
                   actionLabel: translate('attendance_messages.check_again'),
+                  showIssueGuide: true,
                 ),
               );
             },

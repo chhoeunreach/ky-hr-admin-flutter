@@ -1,3 +1,4 @@
+import 'package:cnattendance/features/attendance/attendance_popup_video.dart';
 import 'package:cnattendance/widget/buttonborder.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_translate/flutter_translate.dart';
@@ -9,6 +10,8 @@ class CustomAlertDialog extends StatelessWidget {
   final bool isWarning;
   final double? distanceMeters;
   final double? allowedRadiusMeters;
+  final bool showIssueGuide;
+  final String? issueErrorCode;
 
   CustomAlertDialog(
     this.title, {
@@ -16,6 +19,8 @@ class CustomAlertDialog extends StatelessWidget {
     this.isWarning = false,
     this.distanceMeters,
     this.allowedRadiusMeters,
+    this.showIssueGuide = false,
+    this.issueErrorCode,
   });
 
   @override
@@ -32,10 +37,11 @@ class CustomAlertDialog extends StatelessWidget {
     return Container(
       color: AppColors.white,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
           isWarning
               ? Container(
                   padding: const EdgeInsets.all(12),
@@ -101,6 +107,11 @@ class CustomAlertDialog extends StatelessWidget {
               ),
             ),
           ],
+          if (isWarning || showIssueGuide)
+            IssueGuideVideoSlot(
+              message: message,
+              errorCode: issueErrorCode,
+            ),
           const SizedBox(height: 16),
           if (actionLabel != null) ...[
             SizedBox(
@@ -143,7 +154,8 @@ class CustomAlertDialog extends StatelessWidget {
                               isWarning ? Colors.black87 : AppColors.white)),
                 )),
           )
-        ],
+          ],
+        ),
       ),
     );
   }

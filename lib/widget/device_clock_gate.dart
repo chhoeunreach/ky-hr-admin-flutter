@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:cnattendance/features/attendance/attendance_popup_video.dart';
 import 'package:cnattendance/services/device_clock_monitor.dart';
 import 'package:cnattendance/services/device_clock_service.dart';
 import 'package:flutter/material.dart';
@@ -55,25 +56,34 @@ Future<bool> ensureDeviceClockAllowsAction(BuildContext context) async {
         child: AlertDialog(
           icon: const Icon(Icons.schedule_rounded),
           title: Text(translate('device_clock.mismatch_title')),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(translate('device_clock.mismatch_message')),
-              if (result.deviceTime != null && result.serverTime != null) ...[
-                const SizedBox(height: 14),
-                Text(
-                    '${translate('device_clock.device_time')}: ${result.deviceTime!.toLocal()}'),
-                Text(
-                    '${translate('device_clock.server_time_utc')}: ${result.serverTime!.toUtc()}'),
-                if (result.offset != null)
-                  Text(_clockDifferenceText(result.offset!)),
-                if (Platform.isIOS) ...[
-                  const SizedBox(height: 12),
-                  Text(translate('device_clock.ios_help')),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420, maxHeight: 460),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(translate('device_clock.mismatch_message')),
+                  if (result.deviceTime != null && result.serverTime != null) ...[
+                    const SizedBox(height: 14),
+                    Text(
+                        '${translate('device_clock.device_time')}: ${result.deviceTime!.toLocal()}'),
+                    Text(
+                        '${translate('device_clock.server_time_utc')}: ${result.serverTime!.toUtc()}'),
+                    if (result.offset != null)
+                      Text(_clockDifferenceText(result.offset!)),
+                    if (Platform.isIOS) ...[
+                      const SizedBox(height: 12),
+                      Text(translate('device_clock.ios_help')),
+                    ],
+                  ],
+                  IssueGuideVideoSlot(
+                    message: translate('device_clock.mismatch_message'),
+                    errorCode: 'DEVICE_CLOCK_MISMATCH',
+                  ),
                 ],
-              ],
-            ],
+              ),
+            ),
           ),
           actions: [
             TextButton(

@@ -1,3 +1,5 @@
+import 'package:cnattendance/features/attendance/attendance_popup_video.dart';
+
 import 'AttendanceStatus.dart';
 
 class AttendanceStatusResponse {
@@ -6,14 +8,20 @@ class AttendanceStatusResponse {
     required this.message,
     required this.statusCode,
     required this.data,
+    this.popupVideo,
   });
 
   factory AttendanceStatusResponse.fromJson(dynamic json) {
+    final dataMap = json is Map ? json['data'] : null;
+    final rawPopup =
+        (dataMap is Map ? dataMap['popup_video'] : null) ??
+            (json is Map ? json['popup_video'] : null);
     return AttendanceStatusResponse(
       status: json['status'],
       message: json['message'],
       statusCode: json['status_code'],
-      data: AttendanceStatus.fromJson(json['data']),
+      data: AttendanceStatus.fromJson(dataMap),
+      popupVideo: AttendancePopupVideo.fromJson(rawPopup),
     );
   }
 
@@ -21,6 +29,7 @@ class AttendanceStatusResponse {
   String message;
   int statusCode;
   AttendanceStatus data;
+  AttendancePopupVideo? popupVideo;
 
   Map<String, dynamic> toJson() {
     final map = <String, dynamic>{};

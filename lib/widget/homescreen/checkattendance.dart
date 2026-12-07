@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:cnattendance/features/attendance/attendance_popup_video.dart';
 import 'package:cnattendance/provider/dashboardprovider.dart';
 import 'package:cnattendance/provider/prefprovider.dart';
 import 'package:cnattendance/repositories/meeting_attendance_repository.dart';
@@ -349,7 +350,7 @@ class CheckAttendanceState extends State<CheckAttendance>
       context: context,
       builder: (context) {
         return Dialog(
-          child: CustomAlertDialog(message),
+          child: CustomAlertDialog(message, showIssueGuide: true),
         );
       },
     );
@@ -415,7 +416,26 @@ class CheckAttendanceState extends State<CheckAttendance>
         : null;
     if (!mounted) return;
     if (provider.isAttendanceSelfieEnabled && selfie == null) {
-      showToast(translate('attendance_messages.selfie_required'));
+      final msg = translate('attendance_messages.selfie_required');
+      final hasGuide = AttendancePopupVideoPresenter.findIssueGuide(
+            msg,
+            errorCode: 'SELFIE_REQUIRED',
+          ) !=
+          null;
+      if (hasGuide) {
+        await showDialog<void>(
+          context: context,
+          builder: (_) => Dialog(
+            child: CustomAlertDialog(
+              msg,
+              showIssueGuide: true,
+              issueErrorCode: 'SELFIE_REQUIRED',
+            ),
+          ),
+        );
+      } else {
+        showToast(msg);
+      }
       return;
     }
 
@@ -618,6 +638,7 @@ class CheckAttendanceState extends State<CheckAttendance>
       maskType: EasyLoadingMaskType.black,
     );
     AttendanceApiException? apiError;
+    AttendancePopupVideo? matchedPopupVideo;
     try {
       final response = await provider.verifyAttendanceApi(
         type,
@@ -629,6 +650,7 @@ class CheckAttendanceState extends State<CheckAttendance>
         recordedAt: recordedAt,
       );
       message = response.message;
+      matchedPopupVideo = response.popupVideo;
     } catch (error) {
       if (error is AttendanceApiException) {
         apiError = error;
@@ -683,6 +705,8 @@ class CheckAttendanceState extends State<CheckAttendance>
               isWarning: isGeofenceWarning,
               distanceMeters: distance,
               allowedRadiusMeters: allowedRadius,
+              showIssueGuide: showRetry || isGeofenceWarning,
+              issueErrorCode: apiError?.errorCode,
               actionLabel: showRetry
                   ? (isGeofenceWarning
                       ? 'ផ្ទុក GPS ឡើងវិញ'
@@ -695,6 +719,11 @@ class CheckAttendanceState extends State<CheckAttendance>
 
     if (retry && showRetry && mounted) {
       await _retryAttendanceScan(type, attendanceStatus);
+    } else if (matchedPopupVideo != null && mounted) {
+      await AttendancePopupVideoPresenter.showIfPresent(
+        context,
+        matchedPopupVideo,
+      );
     }
   }
 
@@ -809,6 +838,8 @@ class CheckAttendanceState extends State<CheckAttendance>
       maskType: EasyLoadingMaskType.black,
     );
     String message;
+    var wifiHadError = false;
+    AttendancePopupVideo? matchedPopupVideo;
     try {
       final response = await provider.verifyAttendanceApi(
         'wifi',
@@ -818,6 +849,7 @@ class CheckAttendanceState extends State<CheckAttendance>
         recordedAt: recordedAt,
       );
       message = response.message;
+      matchedPopupVideo = response.popupVideo;
     } catch (error) {
       message = error.toString();
       if (_isOfflineQueueableError(error)) {
@@ -837,9 +869,11 @@ class CheckAttendanceState extends State<CheckAttendance>
           );
           message = translate('attendance_messages.saved_offline');
         } catch (queueError) {
+          wifiHadError = true;
           message = queueError.toString();
         }
       } else {
+        wifiHadError = true;
         final extra =
             await provider.buildWorkspaceDistanceInfoIfNeeded(message);
         if (extra != null) message = '$message\n\n$extra';
@@ -850,8 +884,16 @@ class CheckAttendanceState extends State<CheckAttendance>
     if (!mounted) return;
     await showDialog<void>(
       context: context,
-      builder: (_) => Dialog(child: CustomAlertDialog(message)),
+      builder: (_) => Dialog(
+        child: CustomAlertDialog(message, showIssueGuide: wifiHadError),
+      ),
     );
+    if (matchedPopupVideo != null && mounted) {
+      await AttendancePopupVideoPresenter.showIfPresent(
+        context,
+        matchedPopupVideo,
+      );
+    }
   }
 
   @override

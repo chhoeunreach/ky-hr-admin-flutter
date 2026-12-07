@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:cnattendance/features/attendance/attendance_popup_video.dart';
 import 'package:cnattendance/provider/dashboardprovider.dart';
 import 'package:cnattendance/services/attendance_sync_service.dart';
 import 'package:cnattendance/theme/enterprise_theme.dart';
@@ -50,15 +51,21 @@ class AttendanceBottomSheetState extends State<AttedanceBottomSheet> {
           EasyLoading.dismiss(animation: true);
           Navigator.pop(context);
           isLoading = false;
-          showDialog(
-            context: rootContext,
-            builder: (context) {
-              return Dialog(
-                child: CustomAlertDialog(response.message),
-              );
-            },
-          );
         });
+        await showDialog<void>(
+          context: rootContext,
+          builder: (context) {
+            return Dialog(
+              child: CustomAlertDialog(response.message),
+            );
+          },
+        );
+        if (response.popupVideo != null && rootContext.mounted) {
+          await AttendancePopupVideoPresenter.showIfPresent(
+            rootContext,
+            response.popupVideo,
+          );
+        }
       }
     } catch (e) {
       EasyLoading.dismiss(animation: true);
@@ -130,15 +137,21 @@ class AttendanceBottomSheetState extends State<AttedanceBottomSheet> {
           EasyLoading.dismiss(animation: true);
           Navigator.pop(context);
           isLoading = false;
-          showDialog(
-            context: rootContext,
-            builder: (context) {
-              return Dialog(
-                child: CustomAlertDialog(response.message),
-              );
-            },
-          );
         });
+        await showDialog<void>(
+          context: rootContext,
+          builder: (context) {
+            return Dialog(
+              child: CustomAlertDialog(response.message),
+            );
+          },
+        );
+        if (response.popupVideo != null && rootContext.mounted) {
+          await AttendancePopupVideoPresenter.showIfPresent(
+            rootContext,
+            response.popupVideo,
+          );
+        }
       }
     } catch (e) {
       EasyLoading.dismiss(animation: true);
@@ -377,7 +390,9 @@ class AttendanceBottomSheetState extends State<AttedanceBottomSheet> {
     }
     showDialog<void>(
       context: context,
-      builder: (dialogContext) => Dialog(child: CustomAlertDialog(message)),
+      builder: (dialogContext) => Dialog(
+        child: CustomAlertDialog(message, showIssueGuide: true),
+      ),
     );
   }
 }
