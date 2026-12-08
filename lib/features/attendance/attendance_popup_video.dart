@@ -170,9 +170,11 @@ class AttendancePopupVideoPresenter {
         if (video.mediaType != 'video') continue;
         final uri = communityMediaUri('video', video.mediaUrl);
         if (uri == null || uri.path.toLowerCase().endsWith('.m3u8')) continue;
+        // getSingleFile reuses a valid cached copy; downloadFile would force a
+        // fresh download of every video on each dashboard load.
         unawaited(
           DefaultCacheManager()
-              .downloadFile(uri.toString())
+              .getSingleFile(uri.toString())
               .then<void>((_) {}, onError: (_) {}),
         );
       }
@@ -504,8 +506,12 @@ class _AttendanceVideoPopupDialogState
   Timer? _skipTimer;
   Timer? _autoCloseFallbackTimer;
   int _remainingSkipSeconds = 0;
-  bool _hasStartedPlaying = false;
   bool _closed = false;
+
+  /// Time actually spent playing. Pauses and buffering stalls are excluded so
+  /// auto-close only fires once the whole video has been watched.
+  final Stopwatch _playedTime = Stopwatch();
+  Duration? _videoDuration;
 
   @override
   void initState() {
@@ -537,27 +543,56 @@ class _AttendanceVideoPopupDialogState
 
   void _closeDialog() {
     if (_closed || !mounted) return;
+    final route = ModalRoute.of(context);
+    // While the video is open in fullscreen, that route sits above this
+    // dialog; popping now would close the fullscreen player instead.
+    if (route != null && !route.isCurrent) return;
     _closed = true;
     Navigator.of(context).pop();
   }
 
+  bool get _autoCloseEnabled =>
+      widget.video.autoClose && widget.video.mediaType == 'video';
+
+  bool get _watchedToEnd {
+    final duration = _videoDuration;
+    if (duration == null || duration <= Duration.zero) return false;
+    return _playedTime.elapsed >= duration - const Duration(milliseconds: 1500);
+  }
+
+  void _scheduleAutoCloseCheck() {
+    _autoCloseFallbackTimer?.cancel();
+    final duration = _videoDuration;
+    if (duration == null || !_playedTime.isRunning) return;
+    final remaining = duration - _playedTime.elapsed + const Duration(seconds: 1);
+    _autoCloseFallbackTimer = Timer(
+      remaining.isNegative ? Duration.zero : remaining,
+      () {
+        if (mounted && _watchedToEnd) _closeDialog();
+      },
+    );
+  }
+
   void _handlePlayStateChanged(bool isPlaying) {
-    if (!widget.video.autoClose || widget.video.mediaType != 'video') return;
+    if (!_autoCloseEnabled) return;
     if (isPlaying) {
-      _hasStartedPlaying = true;
-    } else if (_hasStartedPlaying) {
+      _playedTime.start();
+      _scheduleAutoCloseCheck();
+      return;
+    }
+    _playedTime.stop();
+    _autoCloseFallbackTimer?.cancel();
+    // A pause or buffering stall mid-video must not close the popup.
+    if (_watchedToEnd) {
       Future<void>.delayed(const Duration(milliseconds: 350), _closeDialog);
     }
   }
 
   void _handleVideoDuration(Duration duration) {
-    if (!widget.video.autoClose || widget.video.mediaType != 'video') return;
-    if (duration <= Duration.zero || _autoCloseFallbackTimer != null) return;
-    _autoCloseFallbackTimer = Timer(duration + const Duration(seconds: 1), () {
-      if (mounted && _hasStartedPlaying) {
-        _closeDialog();
-      }
-    });
+    if (!_autoCloseEnabled || duration <= Duration.zero) return;
+    if (_videoDuration == duration) return;
+    _videoDuration = duration;
+    _scheduleAutoCloseCheck();
   }
 
   @override

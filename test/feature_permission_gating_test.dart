@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:cnattendance/features/repair_price/providers/repair_price_provider.dart';
 import 'package:cnattendance/features/repair_price/repositories/repair_price_repository.dart';
+import 'package:cnattendance/data/source/network/model/leavetype/LeaveType.dart';
 import 'package:cnattendance/provider/dashboardprovider.dart';
+import 'package:cnattendance/provider/leaveprovider.dart';
 import 'package:cnattendance/widget/homescreen/royal_quick_actions.dart';
 import 'package:cnattendance/widget/leavescreen/leavebutton.dart';
 import 'package:flutter/material.dart';
@@ -30,14 +32,30 @@ void main() {
 
   Future<void> pumpLeaveButton(
     WidgetTester tester,
-    Map<String, String> features,
-  ) async {
+    Map<String, String> features, {
+    bool hasRequestableTypes = true,
+  }) async {
     final dashboard = DashboardProvider()..features = features;
     addTearDown(dashboard.dispose);
+    final leave = LeaveProvider()
+      ..makeLeaveList([
+        if (hasRequestableTypes)
+          LeaveType(
+            leaveTypeId: '3',
+            leaveTypeName: 'Annual',
+            leaveTypeSlug: 'annual',
+            leaveTypeStatus: true,
+            earlyExit: false,
+            totalLeaveAllocated: '10',
+            leaveTaken: '0',
+          ),
+      ]);
+    addTearDown(leave.dispose);
     await tester.pumpWidget(
       MultiProvider(
         providers: [
           ChangeNotifierProvider<DashboardProvider>.value(value: dashboard),
+          ChangeNotifierProvider<LeaveProvider>.value(value: leave),
         ],
         child: MaterialApp(
           home: Scaffold(body: LeaveButton()),
@@ -61,6 +79,16 @@ void main() {
     });
     expect(find.text('Issue Leave'), findsOneWidget);
     expect(find.text('Time Leave'), findsOneWidget);
+  });
+
+  testWidgets('issue leave button is hidden when no leave type is requestable',
+      (tester) async {
+    await pumpLeaveButton(
+      tester,
+      {'mobile.function.Leave.saveLeaveRequestDetail': '1'},
+      hasRequestableTypes: false,
+    );
+    expect(find.text('Issue Leave'), findsNothing);
   });
 
   Future<void> pumpQuickActions(

@@ -596,6 +596,10 @@ void main() {
           expect(find.byType(AlertDialog), findsOneWidget);
           expect(find.text('Camera permission is required to scan attendance.'),
               findsOneWidget);
+        } else if (distance == null) {
+          // An unconfirmed GPS fix opens the location-settings prompt.
+          expect(find.byType(AlertDialog), findsOneWidget);
+          expect(find.text('Location is required'), findsOneWidget);
         } else {
           expect(find.byType(AlertDialog), findsNothing);
           expect(find.byType(Dialog), findsOneWidget);

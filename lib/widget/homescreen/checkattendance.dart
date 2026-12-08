@@ -302,6 +302,7 @@ class CheckAttendanceState extends State<CheckAttendance>
                 DashboardProvider.scanAttendanceMaxAccuracyMeters
                     .toStringAsFixed(0),
               ),
+          issueErrorCode: 'INSUFFICIENT_GPS_ACCURACY',
         );
         return false;
       }
@@ -336,9 +337,12 @@ class CheckAttendanceState extends State<CheckAttendance>
     }
   }
 
-  void _showAttendanceWarning(String message) {
+  void _showAttendanceWarning(String message, {String? issueErrorCode}) {
     final normalized = message.toLowerCase();
-    final needsLocationSetup = !normalized.contains('outside') &&
+    // GPS-accuracy warnings mention "GPS" but location is already enabled, so
+    // they must show the warning dialog, not the location-settings prompt.
+    final needsLocationSetup = issueErrorCode == null &&
+        !normalized.contains('outside') &&
         (normalized.contains('location') ||
             normalized.contains('gps') ||
             normalized.contains('permission'));
@@ -350,7 +354,11 @@ class CheckAttendanceState extends State<CheckAttendance>
       context: context,
       builder: (context) {
         return Dialog(
-          child: CustomAlertDialog(message, showIssueGuide: true),
+          child: CustomAlertDialog(
+            message,
+            showIssueGuide: true,
+            issueErrorCode: issueErrorCode,
+          ),
         );
       },
     );

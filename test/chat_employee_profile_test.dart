@@ -124,7 +124,8 @@ void main() {
 
     expect(controller.requests, hasLength(2));
     expect(find.text('Engineering'), findsOneWidget);
-    expect(find.text('2024-01-02'), findsOneWidget);
+    // Without rehire history, first and current joining dates are the same.
+    expect(find.text('2024-01-02'), findsNWidgets(2));
     expect(find.text('Private address'), findsNothing);
     expect(find.byIcon(Icons.message), findsNothing);
     expect(find.text('Retry'), findsNothing);
