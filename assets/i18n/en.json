@@ -1,4 +1,17 @@
 {
+  "presence_tracking": {
+    "consent_title": "Work-hours presence",
+    "consent_message": "While you are checked in, this app sends your location to HR so the company knows whether you are at your work location. Location is sent only between check-in and check-out, never after work. If you leave the work area without an approved request, HR is notified.\n\nOn the next screen, please allow location (\"Always\" / \"Allow all the time\" if offered).",
+    "not_now": "Not now",
+    "continue": "Continue",
+    "notification_title": "Work-hours presence is on",
+    "notification_text": "Location is shared with HR only until you check out."
+  },
+  "session_control": {
+    "cleared_title": "Signed out by administrator",
+    "cleared_message": "Your session on this phone was ended by HR/Admin. Please sign in again.",
+    "ok": "OK"
+  },
   "filter": "Filter",
   "royal": {
     "send_location": "Send location",

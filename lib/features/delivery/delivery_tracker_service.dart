@@ -1,3 +1,4 @@
+import 'package:cnattendance/features/attendance/presence_tracker_service.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -115,6 +116,9 @@ class DeliveryTrackerService {
     _activeDeliveryId = deliveryId;
     isTracking.value = true;
 
+    // Delivery owns the shared GPS stream; presence reporting pauses
+    // (delivery trips are exempt from presence alerts on the server).
+    await PresenceTrackerService.instance.suspend();
     final locationSettings = _locationSettings();
     _positionSubscription = Geolocator.getPositionStream(
       locationSettings: locationSettings,
@@ -203,6 +207,7 @@ class DeliveryTrackerService {
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_prefActiveDeliveryIdKey);
+    unawaited(PresenceTrackerService.instance.resume());
   }
 
   Future<void> _failToStart(String message) async {

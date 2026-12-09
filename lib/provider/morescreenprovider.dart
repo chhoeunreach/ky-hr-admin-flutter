@@ -1,3 +1,4 @@
+import 'package:cnattendance/features/attendance/presence_tracker_service.dart';
 import 'dart:convert';
 
 import 'package:cnattendance/data/source/datastore/preferences.dart';
@@ -53,6 +54,7 @@ class MoreScreenProvider with ChangeNotifier {
         final jsonResponse = Logoutresponse.fromJson(responseData);
 
         KySecurityManager.shared.clearLocalSession();
+        await PresenceTrackerService.instance.stop();
         await preferences.clearPrefs();
         await preferences.setCompanyVerifyRequired(true);
         features = {};

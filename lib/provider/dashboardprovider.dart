@@ -1,3 +1,4 @@
+import 'package:cnattendance/features/attendance/presence_tracker_service.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:core';
@@ -1163,6 +1164,8 @@ class DashboardProvider with ChangeNotifier {
           checkOutAt: attendanceResponse.data.checkOutAt,
           productionTime: attendanceResponse.data.productiveTimeInMin));
       unawaited(refreshMonthlyAttendanceSummary());
+      // Start or stop work-hours presence reporting for the new state.
+      unawaited(PresenceTrackerService.instance.refresh(prompt: true));
 
       return attendanceResponse;
     } else {
@@ -1285,6 +1288,8 @@ class DashboardProvider with ChangeNotifier {
           checkOutAt: attendanceResponse.data.checkOutAt,
           productionTime: attendanceResponse.data.productiveTimeInMin));
       unawaited(refreshMonthlyAttendanceSummary());
+      // Start or stop work-hours presence reporting for the new state.
+      unawaited(PresenceTrackerService.instance.refresh(prompt: true));
 
       return attendanceResponse;
     } else {
@@ -1395,6 +1400,8 @@ class DashboardProvider with ChangeNotifier {
           checkOutAt: attendanceResponse.data.checkOutAt,
           productionTime: attendanceResponse.data.productiveTimeInMin));
       unawaited(refreshMonthlyAttendanceSummary());
+      // Start or stop work-hours presence reporting for the new state.
+      unawaited(PresenceTrackerService.instance.refresh(prompt: true));
       noteController.clear();
       return attendanceResponse;
     } else {

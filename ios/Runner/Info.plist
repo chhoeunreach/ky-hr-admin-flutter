@@ -50,7 +50,7 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>KY CHECKIN uses Face ID to help you check in and check out securely.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>KY CHECKIN uses your location for attendance and live location tracking during an active delivery or Branch Route, including when you switch apps.</string>
+	<string>KY CHECKIN uses your location for attendance, to confirm you are at your work location between check-in and check-out (only during work hours, when your company turns this on), and for live tracking during an active delivery or Branch Route, including when you switch apps.</string>
 	<key>NSLocationUsageDescription</key>
 	<string>KY CHECKIN uses your location for attendance and live location tracking during an active delivery or Branch Route.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

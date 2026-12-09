@@ -1,3 +1,4 @@
+import 'package:cnattendance/features/attendance/presence_tracker_service.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -95,6 +96,8 @@ class BranchRouteTrackerService {
     _pendingPoints.clear();
     isTracking.value = true;
     if (skipNativeTrackingForTesting) return true;
+    // The mission owns the shared GPS stream; presence reporting pauses.
+    await PresenceTrackerService.instance.suspend();
     _subscription = Geolocator.getPositionStream(
       locationSettings: _settings(),
     ).listen(
@@ -278,5 +281,6 @@ class BranchRouteTrackerService {
     _lastPoint = null;
     _pendingPoints.clear();
     isTracking.value = false;
+    unawaited(PresenceTrackerService.instance.resume());
   }
 }
