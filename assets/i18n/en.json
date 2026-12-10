@@ -1,6 +1,9 @@
 {
   "presence_tracking": {
     "work_window_required": "Location sharing is available only while you are checked in and within your assigned shift.",
+    "status_inside": "Workplace area: inside.",
+    "status_outside": "Workplace area: outside.",
+    "status_unknown": "Workplace area: unclear because GPS accuracy cannot confirm it.",
     "consent_title": "Work-hours presence",
     "consent_message": "When you allow this feature, the app shares your location with authorized HR staff while you are checked in and within your assigned shift. Tracking pauses on approved leave, weekly days off and holidays. HR can use the work-zone status to review departures. Your employer may configure alerts. You can turn off this app’s location access in your phone settings.",
     "not_now": "Not now",

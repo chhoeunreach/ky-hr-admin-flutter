@@ -304,7 +304,7 @@ class HomeScreenState extends State<HomeScreen> {
         await FlashViewPresenter.showPending(context);
       }
       unawaited(AttendancePopupVideoPresenter.precacheActiveVideos());
-      unawaited(PresenceTrackerService.instance.refresh());
+      unawaited(PresenceTrackerService.instance.refresh(prompt: true));
       return 'loaded';
     } catch (_) {
       if (mounted && !_dashboardLoadFailed) {

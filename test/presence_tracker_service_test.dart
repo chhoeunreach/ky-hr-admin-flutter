@@ -223,12 +223,14 @@ void main() {
       'data': {
         'enabled': true,
         'tracking': true,
+        'attendance_id': 10,
         'ping_interval_seconds': '5',
         'heartbeat_seconds': 300,
         'min_distance_meters': 50,
       },
     })!;
     expect(config.tracking, isTrue);
+    expect(config.attendanceId, 10);
     expect(config.pingIntervalSeconds, 15, reason: 'clamped to the minimum');
     expect(PresenceConfig.fromJson('oops'), isNull);
     expect(PresenceConfig.fromJson({'data': null}), isNull);

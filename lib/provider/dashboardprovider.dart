@@ -1120,6 +1120,7 @@ class DashboardProvider with ChangeNotifier {
         'latitude': position.latitude.toString(),
         'longitude': position.longitude.toString(),
         'accuracy': position.accuracy.toString(),
+        'captured_at': position.timestamp.toUtc().toIso8601String(),
         'device_name': deviceDetails.deviceName,
         'device_model': deviceDetails.deviceModel,
         'os_version': deviceDetails.osVersion,
@@ -1131,7 +1132,18 @@ class DashboardProvider with ChangeNotifier {
       final responseData = json.decode(response.body);
 
       if (response.statusCode == 200) {
-        return responseData["message"] ?? "Location updated successfully.";
+        final data = responseData['data'];
+        final presenceStatus =
+            data is Map ? data['presence_status']?.toString() : null;
+        final statusMessage = switch (presenceStatus) {
+          'inside' => translate('presence_tracking.status_inside'),
+          'outside' => translate('presence_tracking.status_outside'),
+          'unknown' => translate('presence_tracking.status_unknown'),
+          _ => null,
+        };
+        final message = responseData["message"]?.toString() ??
+            "Location updated successfully.";
+        return statusMessage == null ? message : '$message\n$statusMessage';
       } else {
         if (response.statusCode == 401) {
           preferences.clearPrefs();

@@ -19,10 +19,11 @@ class PresenceConfig {
   const PresenceConfig({
     required this.enabled,
     required this.tracking,
-    this.pingIntervalSeconds = 60,
+    this.pingIntervalSeconds = 120,
     this.heartbeatSeconds = 300,
-    this.minDistanceMeters = 25,
+    this.minDistanceMeters = 50,
     this.checkedIn = false,
+    this.attendanceId,
     this.trackingValidForSeconds = 120,
   });
 
@@ -35,6 +36,7 @@ class PresenceConfig {
   final int heartbeatSeconds;
   final int minDistanceMeters;
   final bool checkedIn;
+  final int? attendanceId;
   final int trackingValidForSeconds;
 
   static PresenceConfig? fromJson(Object? raw) {
@@ -47,12 +49,13 @@ class PresenceConfig {
       enabled: data['enabled'] == true,
       tracking: data['tracking'] == true,
       checkedIn: data['checked_in'] == true,
+      attendanceId: int.tryParse('${data['attendance_id'] ?? ''}'),
       trackingValidForSeconds:
           readInt(data['tracking_valid_for_seconds'], 0).clamp(0, 120),
       pingIntervalSeconds:
-          readInt(data['ping_interval_seconds'], 60).clamp(15, 600),
+          readInt(data['ping_interval_seconds'], 120).clamp(15, 600),
       heartbeatSeconds: readInt(data['heartbeat_seconds'], 300).clamp(30, 1800),
-      minDistanceMeters: readInt(data['min_distance_meters'], 25).clamp(5, 500),
+      minDistanceMeters: readInt(data['min_distance_meters'], 50).clamp(5, 500),
     );
   }
 }
@@ -106,15 +109,31 @@ class PresenceApi {
     final data = body is Map ? body['data'] : null;
     return data is Map ? data['tracking'] == true : null;
   }
+
+  /// Keeps the server aware that the background location stream is alive.
+  /// This request does not ask the device for a new GPS fix.
+  Future<bool?> heartbeat() async {
+    final response = await KyHttp.post(
+      await _uri('heartbeat'),
+      headers: await _headers(),
+      timeout: const Duration(seconds: 20),
+    );
+    if (response.statusCode == 401 || response.statusCode == 403) return false;
+    if (response.statusCode != 200) return null;
+    final body = jsonDecode(response.body);
+    final data = body is Map ? body['data'] : null;
+    return data is Map ? data['tracking'] == true : null;
+  }
 }
 
 /// Reports the phone's location to the server between check-in and
 /// check-out, so HR can see who left the work zone. The server decides
 /// inside/outside, grace period and Telegram alerts; the app only reports.
 ///
-/// Battery: GPS fixes only on movement of [PresenceConfig.minDistanceMeters],
-/// at most one report per [PresenceConfig.pingIntervalSeconds], plus a
-/// heartbeat every [PresenceConfig.heartbeatSeconds] while standing still.
+/// Battery: request location updates after movement of
+/// [PresenceConfig.minDistanceMeters], report at most once per
+/// [PresenceConfig.pingIntervalSeconds], and send a GPS-free heartbeat every
+/// [PresenceConfig.heartbeatSeconds] while standing still.
 class PresenceTrackerService {
   PresenceTrackerService._(this._api);
 
@@ -157,8 +176,8 @@ class PresenceTrackerService {
   Future<bool> Function({required bool prompt})? permissionOverride;
 
   /// Asks the server whether to track now and starts or stops accordingly.
-  /// Only [prompt] calls (right after a check-in) may show the consent and
-  /// permission dialogs; app start and dashboard refresh never prompt.
+  /// Prompt calls may show consent only while the server confirms an active
+  /// work window. A declined prompt is remembered for that attendance session.
   Future<void> refresh({bool prompt = false}) async {
     if (_refreshing) {
       _refreshPending = true;
@@ -325,17 +344,18 @@ class PresenceTrackerService {
 
   Future<void> _heartbeat() async {
     if (_subscription == null || !_authorizationIsCurrent) return;
-    final subscription = _subscription;
+    if (_sending) return;
+    final generation = _generation;
+    _sending = true;
     try {
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 20),
-        ),
-      );
-      if (_subscription == subscription) await _send(position);
+      final keepTracking = await _api.heartbeat();
+      if (keepTracking == false && generation == _generation) {
+        await _expireAuthorization();
+      }
     } catch (error) {
-      if (kDebugMode) debugPrint('Presence could not get a fresh fix: $error');
+      if (kDebugMode) debugPrint('Presence heartbeat failed: $error');
+    } finally {
+      _sending = false;
     }
   }
 
@@ -385,7 +405,7 @@ class PresenceTrackerService {
         accuracy: LocationAccuracy.high,
         distanceFilter: distance,
         activityType: ActivityType.other,
-        pauseLocationUpdatesAutomatically: false,
+        pauseLocationUpdatesAutomatically: true,
         allowBackgroundLocationUpdates: true,
         showBackgroundLocationIndicator: true,
       );
@@ -406,8 +426,19 @@ class PresenceTrackerService {
     final employeeId = await account.getUserId();
     final consentKey = '$_consentKey:$server:$employeeId';
     if (!(prefs.getBool(consentKey) ?? false)) {
-      // "Not now" is asked again at the next check-in.
-      if (!prompt || !await _showConsent()) return false;
+      final attendanceId = _config.attendanceId;
+      final declineKey = attendanceId == null
+          ? null
+          : 'presence_tracking_declined_v1:$server:$employeeId:$attendanceId';
+      if (!prompt ||
+          (declineKey != null && (prefs.getBool(declineKey) ?? false))) {
+        return false;
+      }
+      final accepted = await _showConsent();
+      if (!accepted) {
+        if (declineKey != null) await prefs.setBool(declineKey, true);
+        return false;
+      }
       await prefs.setBool(consentKey, true);
     }
 
