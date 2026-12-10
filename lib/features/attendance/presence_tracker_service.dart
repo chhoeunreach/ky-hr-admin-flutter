@@ -21,7 +21,9 @@ class PresenceConfig {
     required this.tracking,
     this.pingIntervalSeconds = 60,
     this.heartbeatSeconds = 300,
-    this.minDistanceMeters = 50,
+    this.minDistanceMeters = 25,
+    this.checkedIn = false,
+    this.trackingValidForSeconds = 120,
   });
 
   /// Admin turned the feature on and this employee is trackable.
@@ -32,6 +34,8 @@ class PresenceConfig {
   final int pingIntervalSeconds;
   final int heartbeatSeconds;
   final int minDistanceMeters;
+  final bool checkedIn;
+  final int trackingValidForSeconds;
 
   static PresenceConfig? fromJson(Object? raw) {
     if (raw is! Map) return null;
@@ -42,10 +46,13 @@ class PresenceConfig {
     return PresenceConfig(
       enabled: data['enabled'] == true,
       tracking: data['tracking'] == true,
+      checkedIn: data['checked_in'] == true,
+      trackingValidForSeconds:
+          readInt(data['tracking_valid_for_seconds'], 0).clamp(0, 120),
       pingIntervalSeconds:
-          readInt(data['ping_interval_seconds'], 60).clamp(30, 900),
-      heartbeatSeconds: readInt(data['heartbeat_seconds'], 300).clamp(60, 1800),
-      minDistanceMeters: readInt(data['min_distance_meters'], 50).clamp(10, 500),
+          readInt(data['ping_interval_seconds'], 60).clamp(15, 600),
+      heartbeatSeconds: readInt(data['heartbeat_seconds'], 300).clamp(30, 1800),
+      minDistanceMeters: readInt(data['min_distance_meters'], 25).clamp(5, 500),
     );
   }
 }
@@ -68,7 +75,8 @@ class PresenceApi {
   /// Null when the server could not be reached (keep the current state).
   Future<PresenceConfig?> config() async {
     final token = await _preferences.getToken();
-    if (token.isEmpty) return const PresenceConfig(enabled: false, tracking: false);
+    if (token.isEmpty)
+      return const PresenceConfig(enabled: false, tracking: false);
     final response = await KyHttp.get(await _uri('config'),
         headers: await _headers(), timeout: const Duration(seconds: 15));
     if (response.statusCode == 401 || response.statusCode == 403) {
@@ -88,6 +96,7 @@ class PresenceApi {
         'latitude': position.latitude.toString(),
         'longitude': position.longitude.toString(),
         'accuracy': position.accuracy.toStringAsFixed(1),
+        'captured_at': position.timestamp.toUtc().toIso8601String(),
       },
       timeout: const Duration(seconds: 20),
     );
@@ -115,7 +124,8 @@ class PresenceTrackerService {
   static final PresenceTrackerService instance =
       PresenceTrackerService._(PresenceApi());
 
-  static const String _consentKey = 'presence_tracking_consent_v1';
+  static const String _consentKey = 'presence_tracking_consent_v2';
+  static const _maxFixAge = Duration(minutes: 2);
   static const String _alwaysAskedKey = 'presence_tracking_always_asked_v1';
 
   final PresenceApi _api;
@@ -125,11 +135,17 @@ class PresenceTrackerService {
   /// trips are exempt on the server, so presence pauses meanwhile.
   bool _suspended = false;
   bool _refreshing = false;
+  bool _refreshPending = false;
+  bool _pendingPrompt = false;
   bool _sending = false;
   PresenceConfig _config =
       const PresenceConfig(enabled: false, tracking: false);
   StreamSubscription<Position>? _subscription;
   Timer? _heartbeatTimer;
+  Timer? _configRefreshTimer;
+  Timer? _authorizationTimer;
+  DateTime? _authorizedUntil;
+  int _generation = 0;
   Timer? _pendingTimer;
   Position? _latest;
   DateTime? _lastSentAt;
@@ -144,32 +160,69 @@ class PresenceTrackerService {
   /// Only [prompt] calls (right after a check-in) may show the consent and
   /// permission dialogs; app start and dashboard refresh never prompt.
   Future<void> refresh({bool prompt = false}) async {
-    if (_refreshing) return;
+    if (_refreshing) {
+      _refreshPending = true;
+      _pendingPrompt = _pendingPrompt || prompt;
+      return;
+    }
     _refreshing = true;
+    final generation = _generation;
+    final requestedAt = DateTime.now();
     try {
       final config = await _api.config();
-      if (config == null) return;
+      if (config == null || generation != _generation || _suspended) return;
+      final previousConfig = _config;
       _config = config;
-      if (!config.tracking) {
-        await stop();
+      final expiresAt = requestedAt.add(
+        Duration(seconds: config.trackingValidForSeconds),
+      );
+      if (!config.tracking || !DateTime.now().isBefore(expiresAt)) {
+        await _stopStream();
+        if (config.checkedIn && generation == _generation) {
+          _scheduleConfigCheck(prompt: prompt);
+        }
         return;
       }
-      if (_suspended || _subscription != null) return;
+      if (_subscription != null) {
+        final samplingChanged =
+            config.pingIntervalSeconds != previousConfig.pingIntervalSeconds ||
+                config.heartbeatSeconds != previousConfig.heartbeatSeconds ||
+                config.minDistanceMeters != previousConfig.minDistanceMeters;
+        if (!samplingChanged) {
+          _authorizeUntil(expiresAt);
+          return;
+        }
+        await _stopStream();
+      }
       final allowed = await (permissionOverride?.call(prompt: prompt) ??
           _ensurePermission(prompt: prompt));
-      if (!allowed || _suspended || _subscription != null) return;
+      if (!allowed ||
+          generation != _generation ||
+          _suspended ||
+          _subscription != null) return;
+      if (!DateTime.now().isBefore(expiresAt)) {
+        _scheduleConfigCheck(prompt: prompt);
+        return;
+      }
+      _authorizeUntil(expiresAt);
       await _start();
     } catch (error) {
       if (kDebugMode) debugPrint('Presence refresh failed: $error');
     } finally {
       _refreshing = false;
+      if (_refreshPending) {
+        final prompt = _pendingPrompt;
+        _refreshPending = false;
+        _pendingPrompt = false;
+        unawaited(refresh(prompt: prompt));
+      }
     }
   }
 
   /// Call before another feature opens its own GPS stream.
   Future<void> suspend() async {
     _suspended = true;
-    await _stopStream();
+    await stop();
   }
 
   /// Call after that feature stopped its GPS stream.
@@ -180,20 +233,59 @@ class PresenceTrackerService {
   }
 
   Future<void> stop() async {
+    _refreshPending = false;
+    _pendingPrompt = false;
+    _generation++;
     await _stopStream();
   }
 
+  void _scheduleConfigCheck({bool prompt = false}) {
+    _configRefreshTimer?.cancel();
+    _configRefreshTimer = Timer(
+      const Duration(minutes: 1),
+      () => unawaited(refresh(prompt: prompt)),
+    );
+  }
+
+  void _authorizeUntil(DateTime expiresAt) {
+    _authorizedUntil = expiresAt;
+    _authorizationTimer?.cancel();
+    _authorizationTimer = Timer(
+      expiresAt.difference(DateTime.now()),
+      () => unawaited(_expireAuthorization()),
+    );
+    _scheduleConfigCheck();
+  }
+
+  Future<void> _expireAuthorization() async {
+    final expiredGeneration = _generation + 1;
+    await stop();
+    if (_generation == expiredGeneration &&
+        !_suspended &&
+        (_config.checkedIn || _config.tracking)) {
+      _scheduleConfigCheck();
+    }
+  }
+
+  bool get _authorizationIsCurrent =>
+      _authorizedUntil?.isAfter(DateTime.now()) ?? false;
+
   Future<void> _stopStream() async {
+    _authorizedUntil = null;
+    _authorizationTimer?.cancel();
+    _authorizationTimer = null;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
+    _configRefreshTimer?.cancel();
+    _configRefreshTimer = null;
     _pendingTimer?.cancel();
     _pendingTimer = null;
     final subscription = _subscription;
     _subscription = null;
-    await subscription?.cancel();
     _latest = null;
     _lastSentAt = null;
     isTracking.value = false;
+    await subscription?.cancel();
   }
 
   Future<void> _start() async {
@@ -232,28 +324,36 @@ class PresenceTrackerService {
   }
 
   Future<void> _heartbeat() async {
-    if (_subscription == null) return;
-    Position? position;
+    if (_subscription == null || !_authorizationIsCurrent) return;
+    final subscription = _subscription;
     try {
-      position = await Geolocator.getCurrentPosition(
+      final position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
           timeLimit: Duration(seconds: 20),
         ),
       );
-    } catch (_) {
-      position = _latest;
+      if (_subscription == subscription) await _send(position);
+    } catch (error) {
+      if (kDebugMode) debugPrint('Presence could not get a fresh fix: $error');
     }
-    if (position != null) await _send(position);
   }
 
   Future<void> _send(Position position) async {
-    if (_sending || _subscription == null) return;
+    final age = DateTime.now().difference(position.timestamp);
+    if (_sending ||
+        _subscription == null ||
+        !_authorizationIsCurrent ||
+        age > _maxFixAge ||
+        age < const Duration(seconds: -15)) return;
+    final generation = _generation;
     _sending = true;
     try {
       _lastSentAt = DateTime.now();
       final keepTracking = await _api.ping(position);
-      if (keepTracking == false) await stop();
+      if (keepTracking == false && generation == _generation) {
+        await _expireAuthorization();
+      }
     } catch (error) {
       // Offline: the next movement or heartbeat retries.
       if (kDebugMode) debugPrint('Presence ping failed: $error');
@@ -301,10 +401,14 @@ class PresenceTrackerService {
   /// location indicator); "Always" is requested once, after the explanation.
   Future<bool> _ensurePermission({required bool prompt}) async {
     final prefs = await SharedPreferences.getInstance();
-    if (!(prefs.getBool(_consentKey) ?? false)) {
+    final account = Preferences();
+    final server = await account.getConfiguredAppUrl();
+    final employeeId = await account.getUserId();
+    final consentKey = '$_consentKey:$server:$employeeId';
+    if (!(prefs.getBool(consentKey) ?? false)) {
       // "Not now" is asked again at the next check-in.
       if (!prompt || !await _showConsent()) return false;
-      await prefs.setBool(_consentKey, true);
+      await prefs.setBool(consentKey, true);
     }
 
     if (!await Geolocator.isLocationServiceEnabled()) return false;

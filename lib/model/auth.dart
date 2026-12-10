@@ -9,7 +9,6 @@ import 'package:cnattendance/utils/constant.dart';
 import 'package:cnattendance/utils/fcm_token.dart';
 import 'package:cnattendance/services/server_status_service.dart';
 import 'package:flutter_translate/flutter_translate.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:cnattendance/core/ky_security/ky_http.dart';
 import 'package:cnattendance/core/ky_security/ky_security_manager.dart';
 import 'package:cnattendance/core/ky_security/ky_pairing_message.dart';
@@ -84,15 +83,6 @@ class Auth with ChangeNotifier {
       ...deviceDetails.toMap(),
     };
 
-    final position = await _loginPosition().timeout(
-      const Duration(seconds: 4),
-      onTimeout: () => null,
-    );
-    if (position != null) {
-      body['latitude'] = position.latitude.toString();
-      body['longitude'] = position.longitude.toString();
-    }
-
     if (kDebugMode) debugPrint('Login: resolving HR server');
     // Resolve before sending credentials to use the configured backup if needed.
     final server = Uri.parse(await preferences.getAppUrl());
@@ -157,25 +147,5 @@ class Auth with ChangeNotifier {
     await preferences.saveUser(loginResponse.data);
     if (kDebugMode) debugPrint('Login: credentials accepted and session saved');
     return loginResponse;
-  }
-
-  Future<Position?> _loginPosition() async {
-    try {
-      final permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.always ||
-          permission == LocationPermission.whileInUse) {
-        return await Geolocator.getLastKnownPosition() ??
-            await Geolocator.getCurrentPosition(
-              locationSettings: const LocationSettings(
-                accuracy: LocationAccuracy.medium,
-                timeLimit: Duration(seconds: 3),
-              ),
-            );
-      }
-    } catch (error) {
-      if (kDebugMode)
-        debugPrint('Login: location unavailable (${error.runtimeType})');
-    }
-    return null;
   }
 }
