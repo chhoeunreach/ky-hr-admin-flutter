@@ -15,6 +15,7 @@ import 'package:cnattendance/provider/payslipprovider.dart';
 import 'package:cnattendance/provider/prefprovider.dart';
 import 'package:cnattendance/provider/profileprovider.dart';
 import 'package:cnattendance/provider/ssfprovider.dart';
+import 'package:cnattendance/services/app_online_heartbeat_service.dart';
 import 'package:cnattendance/services/background_sync_manager.dart';
 import 'package:cnattendance/services/database_helper.dart';
 import 'package:cnattendance/services/push_notification_service.dart';
@@ -218,10 +219,13 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     super.initState();
     ChatBadgeController.ensureRegistered();
     WidgetsBinding.instance.addObserver(this);
+    AppOnlineHeartbeatService.instance.start();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    AppOnlineHeartbeatService.instance
+        .setForeground(state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.resumed) {
       ChatBadgeController.ensureRegistered().refreshUnreadCount();
       if (Get.isRegistered<NotificationController>()) {
@@ -247,6 +251,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    AppOnlineHeartbeatService.instance.dispose();
     super.dispose();
   }
 

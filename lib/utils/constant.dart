@@ -21,6 +21,7 @@ class Constant {
 
   static const LOGIN_URL = "$API_URL/login";
   static const LOGOUT_URL = "$API_URL/logout";
+  static const APP_HEARTBEAT_URL = "$API_URL/app/heartbeat";
   static const DASHBOARD_URL = "$API_URL/dashboard";
   static const MOBILE_FEATURES_URL = "$API_URL/mobile-features";
   static const MOBILE_LAYOUT_URL = "$API_URL/mobile-layout";
