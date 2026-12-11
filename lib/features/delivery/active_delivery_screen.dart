@@ -742,6 +742,10 @@ class _ActiveDeliveryScreenState extends State<ActiveDeliveryScreen> {
           ),
         );
       } catch (_) {}
+      // Same rule as attendance check-in: never accept a mocked position.
+      if (currentPos != null && currentPos.isMocked) {
+        throw 'ប្រព័ន្ធបានរកឃើញការប្រើប្រាស់ Fake GPS / Mock Location! សូមបិទជាមុនសិន។';
+      }
 
       final updatedDelivery = await _api.arriveAtBranch(
         deliveryId: _delivery.id,
@@ -1261,6 +1265,10 @@ class _ActiveDeliveryScreenState extends State<ActiveDeliveryScreen> {
           ),
         );
       } catch (_) {}
+      // Same rule as attendance check-in: never accept a mocked position.
+      if (currentPos != null && currentPos.isMocked) {
+        throw 'ប្រព័ន្ធបានរកឃើញការប្រើប្រាស់ Fake GPS / Mock Location! សូមបិទជាមុនសិន។';
+      }
 
       final updated = await _api.departBranch(
         deliveryId: _delivery.id,
@@ -1295,7 +1303,7 @@ class _ActiveDeliveryScreenState extends State<ActiveDeliveryScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('បានកត់ត្រាការចាកចេញ៖ $e'),
+            content: Text('មិនអាចកត់ត្រាការចាកចេញបានទេ៖ $e'),
             backgroundColor: Colors.orange.shade800,
           ),
         );

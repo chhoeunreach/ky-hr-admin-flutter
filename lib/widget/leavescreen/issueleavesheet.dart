@@ -103,6 +103,14 @@ class IssueLeaveSheetState extends State<IssueLeaveSheet> {
   }
 
   @override
+  void dispose() {
+    endDate.dispose();
+    reason.dispose();
+    startDate.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final provider = Provider.of<LeaveProvider>(context);
     final leaveTypes = provider.requestableLeaveTypes;

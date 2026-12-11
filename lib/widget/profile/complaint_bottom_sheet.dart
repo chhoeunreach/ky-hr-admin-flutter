@@ -33,6 +33,12 @@ class ComplaintBottomSheetState extends State<ComplaintBottomSheet> {
   }
 
   @override
+  void dispose() {
+    reason.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final ComplainController model = Get.find();
     final enterprise = EnterpriseTheme.of(context);

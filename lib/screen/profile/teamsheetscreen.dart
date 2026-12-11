@@ -55,15 +55,11 @@ class TeamSheetState extends State<TeamSheet> {
     });
     try {
       await Provider.of<TeamSheetProvider>(context, listen: false).getTeam();
-      setState(() {
-        isLoading = false;
-        EasyLoading.dismiss(animation: true);
-      });
+      EasyLoading.dismiss(animation: true);
+      if (mounted) setState(() => isLoading = false);
     } catch (e) {
-      setState(() {
-        isLoading = false;
-        EasyLoading.dismiss(animation: true);
-      });
+      EasyLoading.dismiss(animation: true);
+      if (mounted) setState(() => isLoading = false);
     }
 
     return "Loaded";

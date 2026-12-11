@@ -136,7 +136,7 @@ class _LoanCalculateScreenState extends State<LoanCalculateScreen> {
       firstDate: DateTime(2020),
       lastDate: DateTime(2100),
     );
-    if (date == null) {
+    if (date == null || !mounted) {
       return;
     }
     setState(() {
@@ -152,7 +152,7 @@ class _LoanCalculateScreenState extends State<LoanCalculateScreen> {
       firstDate: _loanDate,
       lastDate: DateTime(2100),
     );
-    if (date == null) {
+    if (date == null || !mounted) {
       return;
     }
     setState(() {

@@ -33,6 +33,12 @@ class WarningBottomSheetState extends State<WarningBottomSheet> {
   }
 
   @override
+  void dispose() {
+    reason.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final WarningController model = Get.find();
     final enterprise = EnterpriseTheme.of(context);

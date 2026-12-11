@@ -14,6 +14,8 @@
   "session_control": {
     "cleared_title": "Admin បាន logout ទូរស័ព្ទនេះ",
     "cleared_message": "HR/Admin បានបញ្ចប់ session នៅលើទូរស័ព្ទនេះ។ សូម login ម្តងទៀត។",
+    "expired_title": "Session ផុតកំណត់",
+    "expired_message": "Session របស់អ្នកបានផុតកំណត់។ សូម login ម្តងទៀត។",
     "ok": "យល់ព្រម"
   },
   "filter": "តម្រង់",

@@ -87,6 +87,7 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
       if (kDebugMode)
         debugPrint('Create group: failed to load contacts: $error');
     }
+    if (!mounted) return;
     setState(() => _loading = false);
   }
 
@@ -127,6 +128,7 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
     if (source != null) {
       final picked = await _picker.pickImage(
           source: source, maxWidth: 512, maxHeight: 512);
+      if (!mounted) return;
       if (picked != null) {
         setState(() => _avatarFile = File(picked.path));
       }
@@ -164,7 +166,8 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
     } catch (e) {
       showToast(e.toString());
     } finally {
-      setState(() => _creating = false);
+      // Get.back() above may already have closed this screen.
+      if (mounted) setState(() => _creating = false);
     }
   }
 

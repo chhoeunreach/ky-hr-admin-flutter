@@ -63,4 +63,12 @@ class CreateTadaController extends GetxController {
   void onInit() {
     super.onInit();
   }
+
+  @override
+  void onClose() {
+    titleController.dispose();
+    descriptionController.dispose();
+    expensesController.dispose();
+    super.onClose();
+  }
 }

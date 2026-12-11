@@ -30,20 +30,30 @@ class SessionClearedHandler {
   static bool isCleared(int statusCode, Map<String, String> headers) =>
       statusCode == 401 && headers[header] == '1';
 
+  /// Set by Laravel's Handler::unauthenticated when the Passport token is
+  /// invalid, expired or revoked. Other 401s (app-security signature checks,
+  /// unauthorized actions) do not carry it and must not sign the user out.
+  static const String expiredHeader = 'x-ky-auth-expired';
+
+  static bool isExpired(int statusCode, Map<String, String> headers) =>
+      statusCode == 401 && headers[expiredHeader] == '1';
+
   /// Called by KyHttp for every API response.
   static void inspect(int statusCode, Map<String, String> headers) {
-    if (!isCleared(statusCode, headers) || _handling) return;
+    if (_handling) return;
+    final cleared = isCleared(statusCode, headers);
+    if (!cleared && !isExpired(statusCode, headers)) return;
     _handling = true;
-    unawaited(_run());
+    unawaited(_run(expired: !cleared));
   }
 
-  static Future<void> _run() async {
+  static Future<void> _run({required bool expired}) async {
     try {
       final override = signOutOverride;
       if (override != null) {
         await override();
       } else {
-        await _signOut();
+        await _signOut(expired: expired);
       }
     } catch (error) {
       if (kDebugMode) debugPrint('SessionClearedHandler: $error');
@@ -53,7 +63,7 @@ class SessionClearedHandler {
   }
 
   /// Same local clean-up as the Log Out button, then the login screen.
-  static Future<void> _signOut() async {
+  static Future<void> _signOut({required bool expired}) async {
     KySecurityManager.shared.clearLocalSession();
     await PresenceTrackerService.instance.stop();
     final preferences = Preferences();
@@ -71,8 +81,12 @@ class SessionClearedHandler {
     await Get.dialog<void>(
       AlertDialog(
         icon: const Icon(Icons.phonelink_lock_rounded),
-        title: Text(translate('session_control.cleared_title')),
-        content: Text(translate('session_control.cleared_message')),
+        title: Text(translate(expired
+            ? 'session_control.expired_title'
+            : 'session_control.cleared_title')),
+        content: Text(translate(expired
+            ? 'session_control.expired_message'
+            : 'session_control.cleared_message')),
         actions: [
           TextButton(
             onPressed: () => Get.back<void>(),

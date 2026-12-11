@@ -121,14 +121,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.3.0"
-  auto_size_text_field:
-    dependency: "direct main"
-    description:
-      name: auto_size_text_field
-      sha256: "41c90b2270e38edc6ce5c02e5a17737a863e65e246bdfc94565a38f3ec399144"
-      url: "https://pub.dev"
-    source: hosted
-    version: "2.2.4"
   awesome_notifications:
     dependency: "direct main"
     description:
@@ -643,14 +635,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.1.4+1"
-  flutter_keyboard_visibility:
-    dependency: transitive
-    description:
-      name: flutter_keyboard_visibility
-      sha256: "98664be7be0e3ffca00de50f7f6a287ab62c763fc8c762e0a21584584a3ff4f8"
-      url: "https://pub.dev"
-    source: hosted
-    version: "6.0.0"
   flutter_keyboard_visibility_linux:
     dependency: transitive
     description:
@@ -683,14 +667,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.1.6"
-  flutter_keyboard_visibility_web:
-    dependency: transitive
-    description:
-      name: flutter_keyboard_visibility_web
-      sha256: d3771a2e752880c79203f8d80658401d0c998e4183edca05a149f5098ce6e3d1
-      url: "https://pub.dev"
-    source: hosted
-    version: "2.0.0"
   flutter_keyboard_visibility_windows:
     dependency: transitive
     description:
@@ -715,6 +691,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.0.7"
+  flutter_lints:
+    dependency: "direct dev"
+    description:
+      name: flutter_lints
+      sha256: a25a15ebbdfc33ab1cd26c63a6ee519df92338a9c10f122adda92938253bef04
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.0.3"
   flutter_localizations:
     dependency: "direct main"
     description: flutter
@@ -768,14 +752,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.5.0"
-  flutter_ringtone_player:
-    dependency: "direct main"
-    description:
-      name: flutter_ringtone_player
-      sha256: ae4a2caab2cfd14902f3ee5fe0307c454b396f0077fa34700238d6c4bd99cfec
-      url: "https://pub.dev"
-    source: hosted
-    version: "4.0.0+4"
   flutter_spinkit:
     dependency: transitive
     description:
@@ -797,14 +773,6 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
-  flutter_textfield_autocomplete:
-    dependency: "direct main"
-    description:
-      name: flutter_textfield_autocomplete
-      sha256: d169412ff84a92f19ae50433d54fbe44210a3bfb3cfeb2ae6aecac2f68a99882
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.0.2"
   flutter_translate:
     dependency: "direct main"
     description:
@@ -812,14 +780,6 @@ packages:
       relative: true
     source: path
     version: "4.1.0"
-  flutter_typeahead:
-    dependency: "direct main"
-    description:
-      name: flutter_typeahead
-      sha256: d64712c65db240b1057559b952398ebb6e498077baeebf9b0731dade62438a6d
-      url: "https://pub.dev"
-    source: hosted
-    version: "5.2.0"
   flutter_web_browser:
     dependency: "direct main"
     description:
@@ -998,14 +958,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.0"
-  hexcolor:
-    dependency: "direct main"
-    description:
-      name: hexcolor
-      sha256: c07f4bbb9095df87eeca87e7c69e8c3d60f70c66102d7b8d61c4af0453add3f6
-      url: "https://pub.dev"
-    source: hosted
-    version: "3.0.1"
   html:
     dependency: "direct main"
     description:
@@ -1211,6 +1163,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.2"
+  lints:
+    dependency: transitive
+    description:
+      name: lints
+      sha256: "0a217c6c989d21039f1498c3ed9f3ed71b354e69873f13a8dfc3c9fe76f1b452"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.1.1"
   list_counter:
     dependency: transitive
     description:
@@ -1363,22 +1323,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.0"
-  one_clock:
-    dependency: "direct main"
-    description:
-      name: one_clock
-      sha256: "598b05020a7d4150c510da173be100db9930cc240ebf7219fa31b4db7f3f6e56"
-      url: "https://pub.dev"
-    source: hosted
-    version: "2.0.1"
-  overlay_loading_progress:
-    dependency: "direct main"
-    description:
-      name: overlay_loading_progress
-      sha256: "58cb6fadd7fb93e3c8e1513f3f22c7b0b71d5b67280b2675f98ead284ecb488e"
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.0.1"
   overlay_support:
     dependency: "direct main"
     description:
@@ -1562,38 +1506,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.8"
-  pointer_interceptor:
-    dependency: transitive
-    description:
-      name: pointer_interceptor
-      sha256: "57210410680379aea8b1b7ed6ae0c3ad349bfd56fe845b8ea934a53344b9d523"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.10.1+2"
-  pointer_interceptor_ios:
-    dependency: transitive
-    description:
-      name: pointer_interceptor_ios
-      sha256: a6906772b3205b42c44614fcea28f818b1e5fdad73a4ca742a7bd49818d9c917
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.10.1"
-  pointer_interceptor_platform_interface:
-    dependency: transitive
-    description:
-      name: pointer_interceptor_platform_interface
-      sha256: "0597b0560e14354baeb23f8375cd612e8bd4841bf8306ecb71fcd0bb78552506"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.10.0+1"
-  pointer_interceptor_web:
-    dependency: transitive
-    description:
-      name: pointer_interceptor_web
-      sha256: "7a7087782110f8c1827170660b09f8aa893e0e9a61431dbbe2ac3fc482e8c044"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.10.2+1"
   process:
     dependency: transitive
     description:
@@ -1786,14 +1698,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.0.7"
-  ripple_wave:
-    dependency: "direct main"
-    description:
-      name: ripple_wave
-      sha256: "96f522a178e96aec10d2a27171e79d20745d163f5cf7947c77d18b93bfb313f4"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.1.5"
   rxdart:
     dependency: transitive
     description:

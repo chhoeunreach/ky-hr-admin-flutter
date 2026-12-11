@@ -14,6 +14,8 @@
   "session_control": {
     "cleared_title": "Signed out by administrator",
     "cleared_message": "Your session on this phone was ended by HR/Admin. Please sign in again.",
+    "expired_title": "Session expired",
+    "expired_message": "Your session has expired. Please sign in again.",
     "ok": "OK"
   },
   "filter": "Filter",

@@ -965,8 +965,6 @@ class DashboardProvider with ChangeNotifier {
         );
         return true;
       } else {
-        Future.error(
-            'Location is not detected. Please check if location is enabled and try again.');
         return false;
       }
     } catch (e) {

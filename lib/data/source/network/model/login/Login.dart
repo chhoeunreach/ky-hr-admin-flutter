@@ -7,7 +7,12 @@ class Login {
   });
 
   factory Login.fromJson(dynamic json) {
-    return Login(user: User.fromJson(json['user']), tokens: json['tokens'].toString());
+    // A missing token must fail the login, not be saved as the string "null".
+    final tokens = json['tokens']?.toString() ?? '';
+    if (tokens.isEmpty || tokens == 'null') {
+      throw const FormatException('Login failed: the server returned no token.');
+    }
+    return Login(user: User.fromJson(json['user']), tokens: tokens);
   }
 
   final User user;
