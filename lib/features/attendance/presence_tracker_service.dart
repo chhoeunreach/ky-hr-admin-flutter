@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_translate/flutter_translate.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:get/get.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:cnattendance/core/ky_security/ky_http.dart';
@@ -145,7 +144,6 @@ class PresenceTrackerService {
 
   static const String _consentKey = 'presence_tracking_consent_v2';
   static const _maxFixAge = Duration(minutes: 2);
-  static const String _alwaysAskedKey = 'presence_tracking_always_asked_v1';
 
   final PresenceApi _api;
   final ValueNotifier<bool> isTracking = ValueNotifier<bool>(false);
@@ -386,7 +384,7 @@ class PresenceTrackerService {
     final distance = config.minDistanceMeters;
     if (Platform.isAndroid) {
       return AndroidSettings(
-        accuracy: LocationAccuracy.high,
+        accuracy: LocationAccuracy.medium,
         distanceFilter: distance,
         intervalDuration: Duration(seconds: config.pingIntervalSeconds),
         foregroundNotificationConfig: ForegroundNotificationConfig(
@@ -402,7 +400,7 @@ class PresenceTrackerService {
     }
     if (Platform.isIOS) {
       return AppleSettings(
-        accuracy: LocationAccuracy.high,
+        accuracy: LocationAccuracy.medium,
         distanceFilter: distance,
         activityType: ActivityType.other,
         pauseLocationUpdatesAutomatically: true,
@@ -411,14 +409,13 @@ class PresenceTrackerService {
       );
     }
     return LocationSettings(
-      accuracy: LocationAccuracy.high,
+      accuracy: LocationAccuracy.medium,
       distanceFilter: distance,
     );
   }
 
-  /// Tracking needs the employee's consent first. While-in-use is enough once
-  /// started in the foreground (Android foreground service / iOS background
-  /// location indicator); "Always" is requested once, after the explanation.
+  /// Tracking needs the employee's consent first. Use the existing device
+  /// location grant; do not escalate it to "Always" from this feature.
   Future<bool> _ensurePermission({required bool prompt}) async {
     final prefs = await SharedPreferences.getInstance();
     final account = Preferences();
@@ -446,14 +443,6 @@ class PresenceTrackerService {
     var permission = await Geolocator.checkPermission();
     if (prompt && permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
-    }
-    if (prompt &&
-        permission == LocationPermission.whileInUse &&
-        !(prefs.getBool(_alwaysAskedKey) ?? false)) {
-      // Asked once: on Android this opens system settings.
-      await prefs.setBool(_alwaysAskedKey, true);
-      await Permission.locationAlways.request();
-      permission = await Geolocator.checkPermission();
     }
     return permission == LocationPermission.always ||
         permission == LocationPermission.whileInUse;

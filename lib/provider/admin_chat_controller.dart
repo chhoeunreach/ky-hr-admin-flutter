@@ -6,6 +6,7 @@ import 'package:cnattendance/model/admin_chat_message.dart';
 import 'package:cnattendance/provider/chatbadgecontroller.dart';
 import 'package:cnattendance/repositories/admin_chat_repository.dart';
 import 'package:cnattendance/services/chat_media_upload_service.dart';
+import 'package:cnattendance/services/realtime_event_service.dart';
 import 'package:cnattendance/services/voice_recorder_service.dart';
 import 'package:cnattendance/utils/constant.dart';
 import 'package:file_picker/file_picker.dart';
@@ -22,6 +23,9 @@ class AdminChatController extends GetxController {
   final TextEditingController chatController = TextEditingController();
   final ScrollController scrollController = ScrollController();
   Timer? _recordingTimer;
+  Timer? _messageRefreshTimer;
+  StreamSubscription<Map<String, dynamic>>? _realtimeSubscription;
+  bool _refreshingRealtimeMessages = false;
   VoiceRecordingResult? _pendingVoiceRecording;
 
   final adminName = ''.obs;
@@ -77,7 +81,52 @@ class AdminChatController extends GetxController {
         .setActiveConversation(_chatKey);
     await _clearLegacyUnreadKeys();
     await loadMessages();
+    await _startRealtimeUpdates();
     super.onReady();
+  }
+
+  Future<void> _startRealtimeUpdates() async {
+    final internalId = int.tryParse(internalConversationId.value);
+    if (internalId != null && internalId > 0) {
+      final realtime = RealtimeEventService.instance;
+      final channel = 'private-chat.conversation.$internalId';
+      _realtimeSubscription = realtime.events.listen((event) {
+        if (event['_event'] == 'ChatMessageChanged' &&
+            event['kind'] == 'conversation' &&
+            int.tryParse('${event['thread_id']}') == internalId) {
+          _refreshRealtimeMessages();
+        }
+      });
+      try {
+        await realtime.subscribe(channel);
+      } catch (error) {
+        debugPrint(
+            '[ADMIN_CHAT] realtime unavailable; polling remains active: $error');
+      }
+    }
+    _messageRefreshTimer?.cancel();
+    _messageRefreshTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _refreshRealtimeMessages(),
+    );
+  }
+
+  Future<void> _refreshRealtimeMessages() async {
+    if (_refreshingRealtimeMessages) return;
+    _refreshingRealtimeMessages = true;
+    try {
+      final loadedMessages = await _repository.getMessages(
+        conversationId: _chatKey,
+        adminId: adminId.value,
+        adminUsername: adminUsername.value,
+        internalConversationId: internalConversationId.value,
+      );
+      _replaceMessages(loadedMessages);
+    } catch (error) {
+      debugPrint('[ADMIN_CHAT] background refresh failed: $error');
+    } finally {
+      _refreshingRealtimeMessages = false;
+    }
   }
 
   Future<void> loadMessages() async {
@@ -581,6 +630,13 @@ class AdminChatController extends GetxController {
   void onClose() {
     ChatBadgeController.ensureRegistered().clearActiveConversation(_chatKey);
     _recordingTimer?.cancel();
+    _messageRefreshTimer?.cancel();
+    _realtimeSubscription?.cancel();
+    final internalId = int.tryParse(internalConversationId.value);
+    if (internalId != null && internalId > 0) {
+      RealtimeEventService.instance
+          .unsubscribe('private-chat.conversation.$internalId');
+    }
     _voiceRecorderService.dispose();
     chatController.dispose();
     scrollController.dispose();
