@@ -5,48 +5,62 @@ import 'package:intl/intl.dart';
 import 'package:nepali_english_calendar/nepali_english_calendar.dart';
 import 'package:nepali_utils/nepali_utils.dart';
 import 'package:table_calendar/table_calendar.dart';
-import 'package:cnattendance/core/theme/app_colors.dart';
+import 'package:cnattendance/theme/enterprise_theme.dart';
 
 class LeaveCalendarView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final LeaveCalendarController model = Get.find();
+    final theme = EnterpriseTheme.of(context);
     return Container(
         width: MediaQuery.of(context).size.width,
         padding: const EdgeInsets.all(10),
         child: Obx(
           () =>
-              model.isAd.value ? englishCalendar(model) : nepaliCalendar(model),
+              model.isAd.value
+                  ? englishCalendar(model, theme)
+                  : nepaliCalendar(model, theme),
         ));
   }
 
-  TableCalendar englishCalendar(LeaveCalendarController model) {
+  TableCalendar englishCalendar(LeaveCalendarController model, EnterpriseTheme theme) {
     return TableCalendar(
       daysOfWeekStyle: DaysOfWeekStyle(
           weekdayStyle:
-              TextStyle(color: AppColors.white, fontWeight: FontWeight.bold),
+              TextStyle(color: theme.mutedText, fontWeight: FontWeight.w700),
           weekendStyle:
-              TextStyle(color: AppColors.white, fontWeight: FontWeight.bold)),
-      headerStyle: const HeaderStyle(
-          titleTextStyle: TextStyle(color: AppColors.white),
-          formatButtonTextStyle: TextStyle(
-            color: Colors.transparent,
+              TextStyle(color: theme.mutedText, fontWeight: FontWeight.w700)),
+      headerStyle: HeaderStyle(
+          titleTextStyle: TextStyle(
+              color: theme.text, fontSize: 16, fontWeight: FontWeight.w800),
+          formatButtonTextStyle: TextStyle(color: theme.text),
+          formatButtonDecoration: BoxDecoration(
+            color: theme.primary.withValues(alpha: .10),
+            borderRadius: BorderRadius.circular(10),
           ),
-          formatButtonDecoration: BoxDecoration(color: Colors.transparent),
           leftChevronIcon: Icon(
-            Icons.arrow_left,
-            color: AppColors.white,
+            Icons.chevron_left_rounded,
+            color: theme.primary,
           ),
           rightChevronIcon: Icon(
-            Icons.arrow_right,
-            color: AppColors.white,
+            Icons.chevron_right_rounded,
+            color: theme.primary,
           )),
       calendarStyle: CalendarStyle(
-          defaultTextStyle: TextStyle(color: AppColors.white),
-          weekendTextStyle: TextStyle(color: AppColors.white),
+          defaultTextStyle: TextStyle(color: theme.text),
+          weekendTextStyle: TextStyle(color: theme.text, fontWeight: FontWeight.w600),
+          outsideTextStyle: TextStyle(color: theme.mutedText.withValues(alpha: .45)),
+          todayDecoration: BoxDecoration(
+              color: theme.accent.withValues(alpha: .18), shape: BoxShape.circle),
+          todayTextStyle: TextStyle(color: theme.text, fontWeight: FontWeight.w800),
+          selectedDecoration: BoxDecoration(
+              color: theme.primary, shape: BoxShape.circle),
+          selectedTextStyle: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
           markerDecoration: BoxDecoration(
-              color: AppColors.red,
-              borderRadius: BorderRadius.all(Radius.circular(20)))),
+              color: theme.accent,
+              borderRadius: const BorderRadius.all(Radius.circular(20)))),
+      daysOfWeekHeight: 36,
+      rowHeight: 44,
       eventLoader: (day) {
         final inputDate = day;
         final outputFormat = DateFormat('yyyy-MM-dd');
@@ -73,21 +87,21 @@ class LeaveCalendarView extends StatelessWidget {
     );
   }
 
-  Stack nepaliCalendar(LeaveCalendarController model) {
+  Stack nepaliCalendar(LeaveCalendarController model, EnterpriseTheme theme) {
     return Stack(
       children: [
         NepaliCalendar(
           initialCalendarMode: DatePickerMode.day,
           language: NepaliUtils(),
           monthYearPickerStyle: TextStyle(
-              color: AppColors.white,
+              color: theme.text,
               fontWeight: FontWeight.bold,
               fontSize: 24),
           //Color to left right button
-          rightLeftButtonColor: AppColors.blue,
+          rightLeftButtonColor: theme.primary,
           //Styles to Week Row
           weekHeaderStyle: TextStyle(
-              color: AppColors.white,
+              color: theme.mutedText,
               fontWeight: FontWeight.bold,
               fontSize: 15),
           firstDate: NepaliDateTime(
@@ -110,7 +124,7 @@ class LeaveCalendarView extends StatelessWidget {
                       NepaliUtils().language == Language.english
                           ? '${dayToBuild.day}'
                           : NepaliUnicode.convert('${dayToBuild.day}'),
-                      style: TextStyle(color: AppColors.white),
+                      style: TextStyle(color: theme.text, fontWeight: FontWeight.w700),
                     ),
                   ),
                   Positioned(
@@ -120,7 +134,7 @@ class LeaveCalendarView extends StatelessWidget {
                       child: Icon(
                         Icons.circle,
                         size: 10,
-                        color: AppColors.red,
+                        color: theme.accent,
                       ))
                 ],
               );
@@ -132,7 +146,7 @@ class LeaveCalendarView extends StatelessWidget {
                       NepaliUtils().language == Language.english
                           ? '${dayToBuild.day}'
                           : NepaliUnicode.convert('${dayToBuild.day}'),
-                      style: TextStyle(color: AppColors.white70),
+                      style: TextStyle(color: theme.mutedText),
                     ),
                   ),
                 ],
@@ -140,11 +154,11 @@ class LeaveCalendarView extends StatelessWidget {
             }
           },
           selectedDayDecoration: BoxDecoration(
-            color: AppColors.blue,
+            color: theme.primary,
             shape: BoxShape.circle,
           ),
           todayDecoration: BoxDecoration(
-            color: AppColors.red,
+            color: theme.accent,
             shape: BoxShape.circle,
           ),
           initialDate: model.selected.value.toNepaliDateTime(),

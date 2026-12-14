@@ -9,6 +9,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:http/http.dart' as http;
 import 'package:cnattendance/core/ky_security/ky_http.dart';
 import 'package:cnattendance/core/ky_security/ky_security_manager.dart';
+import 'package:cnattendance/services/realtime_event_service.dart';
 import 'package:http_interceptor_plus/http_interceptor_plus.dart';
 
 class MoreScreenProvider with ChangeNotifier {
@@ -54,6 +55,7 @@ class MoreScreenProvider with ChangeNotifier {
         final jsonResponse = Logoutresponse.fromJson(responseData);
 
         KySecurityManager.shared.clearLocalSession();
+        await RealtimeEventService.instance.disconnect();
         await PresenceTrackerService.instance.stop();
         await preferences.clearPrefs();
         await preferences.setCompanyVerifyRequired(true);
@@ -92,7 +94,8 @@ class MoreScreenProvider with ChangeNotifier {
 
     final http.Client client = LoggingMiddleware(http.Client());
 
-    final response = await KyHttp.postWithClient(client, uri, headers: headers, body: {
+    final response =
+        await KyHttp.postWithClient(client, uri, headers: headers, body: {
       'title': await getDeviceName(),
       'identifier': identifier,
     });

@@ -2,6 +2,7 @@ import 'dart:developer' as developer;
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:cnattendance/security/app_integrity.dart';
+import 'package:cnattendance/features/attendance/presence_tracker_service.dart';
 import 'package:flutter/services.dart';
 import 'package:workmanager/workmanager.dart';
 
@@ -35,6 +36,7 @@ void backgroundSyncCallbackDispatcher() {
       }
       await AttendanceSyncService().processPendingAttendance();
       await DeliveryActionSyncService().processPendingActions();
+      await PresenceTrackerService.instance.flushPendingLocationUploads();
       await BranchRouteStorage.syncPendingRoutes(DailyRecordsApi());
       await ImageService().processPendingUploads();
       return true;

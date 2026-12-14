@@ -19,14 +19,30 @@ class RealtimeEventService {
   final Set<String> _subscriptions = {};
   PusherChannelsFlutter? _pusher;
   Future<void>? _connecting;
+  Timer? _retryTimer;
   bool _connected = false;
+  bool _desiredConnection = false;
 
   Stream<Map<String, dynamic>> get events => _events.stream;
   bool get isConnected => _connected;
 
   Future<void> connect() {
     if (_connected) return Future.value();
-    return _connecting ??= _connect().whenComplete(() => _connecting = null);
+    _desiredConnection = true;
+    _retryTimer?.cancel();
+    return _connecting ??= _connect().catchError((Object error) {
+      _scheduleRetry();
+      throw error;
+    }).whenComplete(() => _connecting = null);
+  }
+
+  void _scheduleRetry() {
+    if (!_desiredConnection || _retryTimer?.isActive == true) return;
+    _retryTimer = Timer(const Duration(seconds: 60), () {
+      connect().catchError((Object error) {
+        debugPrint('[REALTIME] Reconnect attempt failed: $error');
+      });
+    });
   }
 
   Future<void> _connect() async {
@@ -39,12 +55,18 @@ class RealtimeEventService {
       Uri.parse('$baseUrl/api/realtime/config'),
       headers: {'Accept': 'application/json', 'Authorization': 'Bearer $token'},
     );
-    if (configResponse.statusCode != 200) return;
-    final config = jsonDecode(configResponse.body) as Map<String, dynamic>;
-    if (config['enabled'] != true || (config['key'] ?? '').toString().isEmpty)
+    if (configResponse.statusCode != 200) {
+      _scheduleRetry();
       return;
+    }
+    final config = jsonDecode(configResponse.body) as Map<String, dynamic>;
+    if (config['enabled'] != true || (config['key'] ?? '').toString().isEmpty) {
+      _scheduleRetry();
+      return;
+    }
 
     final pusher = PusherChannelsFlutter.getInstance();
+    if (_pusher != null) await _pusher!.disconnect();
     _pusher = pusher;
     await pusher.init(
       apiKey: config['key'].toString(),
@@ -68,6 +90,13 @@ class RealtimeEventService {
       },
       onConnectionStateChange: (current, _) {
         _connected = current.toLowerCase() == 'connected';
+        if (_connected) {
+          _retryTimer?.cancel();
+          _retryTimer = null;
+        } else if (['DISCONNECTED', 'FAILED', 'UNAVAILABLE']
+            .contains(current.toUpperCase())) {
+          _scheduleRetry();
+        }
       },
       onEvent: (event) {
         try {
@@ -122,9 +151,13 @@ class RealtimeEventService {
   }
 
   Future<void> disconnect() async {
+    _desiredConnection = false;
     _connected = false;
+    _retryTimer?.cancel();
+    _retryTimer = null;
     await _pusher?.disconnect();
     _pusher = null;
     _connecting = null;
+    _subscriptions.clear();
   }
 }

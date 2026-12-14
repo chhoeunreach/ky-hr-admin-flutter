@@ -11,7 +11,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:cnattendance/core/ky_security/ky_http.dart';
 import 'package:cnattendance/data/source/datastore/preferences.dart';
+import 'package:cnattendance/features/attendance/presence_location_queue.dart';
+import 'package:cnattendance/services/background_sync_manager.dart';
 import 'package:cnattendance/utils/constant.dart';
+import 'package:uuid/uuid.dart';
 
 /// Server settings for work-hours presence tracking.
 class PresenceConfig {
@@ -90,7 +93,12 @@ class PresenceApi {
 
   /// Returns whether the server wants tracking to continue, or null on a
   /// network/server failure.
-  Future<bool?> ping(Position position) async {
+  Future<bool?> ping(Position position) => _postPing(position);
+
+  Future<bool?> pingQueued(Position position, String clientRecordId) =>
+      _postPing(position, clientRecordId: clientRecordId);
+
+  Future<bool?> _postPing(Position position, {String? clientRecordId}) async {
     final response = await KyHttp.post(
       await _uri('ping'),
       headers: await _headers(),
@@ -99,6 +107,7 @@ class PresenceApi {
         'longitude': position.longitude.toString(),
         'accuracy': position.accuracy.toStringAsFixed(1),
         'captured_at': position.timestamp.toUtc().toIso8601String(),
+        if (clientRecordId != null) 'client_record_id': clientRecordId,
       },
       timeout: const Duration(seconds: 20),
     );
@@ -107,6 +116,36 @@ class PresenceApi {
     final body = jsonDecode(response.body);
     final data = body is Map ? body['data'] : null;
     return data is Map ? data['tracking'] == true : null;
+  }
+
+  Future<Set<String>?> syncBatch(List<PresenceLocationRecord> records) async {
+    if (records.isEmpty) return <String>{};
+    final response = await KyHttp.post(
+      await _uri('pings'),
+      headers: await _headers(),
+      body: {
+        'records': records.map((record) => record.toApiJson()).toList(),
+      },
+      timeout: const Duration(seconds: 25),
+    );
+    if (response.statusCode == 401 || response.statusCode == 403) return null;
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw StateError('Presence batch returned HTTP ${response.statusCode}.');
+    }
+    final body = jsonDecode(response.body);
+    final data = body is Map ? body['data'] : null;
+    if (data is! Map)
+      throw const FormatException('Invalid presence batch response.');
+    final ids = <String>{
+      if (data['synced_record_ids'] is List)
+        ...(data['synced_record_ids'] as List).map((id) => id.toString()),
+      if (data['rejected'] is List)
+        ...(data['rejected'] as List)
+            .whereType<Map>()
+            .map((item) => item['client_record_id']?.toString() ?? '')
+            .where((id) => id.isNotEmpty),
+    };
+    return ids;
   }
 
   /// Keeps the server aware that the background location stream is alive.
@@ -129,10 +168,10 @@ class PresenceApi {
 /// check-out, so HR can see who left the work zone. The server decides
 /// inside/outside, grace period and Telegram alerts; the app only reports.
 ///
-/// Battery: request location updates after movement of
-/// [PresenceConfig.minDistanceMeters], report at most once per
-/// [PresenceConfig.pingIntervalSeconds], and send a GPS-free heartbeat every
-/// [PresenceConfig.heartbeatSeconds] while standing still.
+/// Location is sampled every five minutes even when stationary, plus on
+/// meaningful movement. Each point is saved locally first; offline points are
+/// sent later in bounded, idempotent batches. A GPS-free heartbeat is only
+/// sent when no location report has arrived within the configured interval.
 class PresenceTrackerService {
   PresenceTrackerService._(this._api);
 
@@ -144,6 +183,9 @@ class PresenceTrackerService {
 
   static const String _consentKey = 'presence_tracking_consent_v2';
   static const _maxFixAge = Duration(minutes: 2);
+  static const _fixedSampleInterval = Duration(minutes: 5);
+  static const _queueBatchSize = 50;
+  static const _queueBatchesPerPass = 5;
 
   final PresenceApi _api;
   final ValueNotifier<bool> isTracking = ValueNotifier<bool>(false);
@@ -155,6 +197,7 @@ class PresenceTrackerService {
   bool _refreshPending = false;
   bool _pendingPrompt = false;
   bool _sending = false;
+  bool _flushingQueue = false;
   PresenceConfig _config =
       const PresenceConfig(enabled: false, tracking: false);
   StreamSubscription<Position>? _subscription;
@@ -162,8 +205,10 @@ class PresenceTrackerService {
   Timer? _configRefreshTimer;
   Timer? _authorizationTimer;
   DateTime? _authorizedUntil;
+  DateTime? _lastSuccessfulLocationAt;
   int _generation = 0;
   Timer? _pendingTimer;
+  Timer? _sampleTimer;
   Position? _latest;
   DateTime? _lastSentAt;
 
@@ -297,10 +342,13 @@ class PresenceTrackerService {
     _configRefreshTimer = null;
     _pendingTimer?.cancel();
     _pendingTimer = null;
+    _sampleTimer?.cancel();
+    _sampleTimer = null;
     final subscription = _subscription;
     _subscription = null;
     _latest = null;
     _lastSentAt = null;
+    _lastSuccessfulLocationAt = null;
     isTracking.value = false;
     await subscription?.cancel();
   }
@@ -319,9 +367,18 @@ class PresenceTrackerService {
     isTracking.value = true;
     _heartbeatTimer = Timer.periodic(
       Duration(seconds: _config.heartbeatSeconds),
-      (_) => unawaited(_heartbeat()),
+      (_) {
+        unawaited(_heartbeat());
+        unawaited(flushPendingLocationUploads());
+      },
     );
-    if (positionStreamOverride == null) unawaited(_heartbeat());
+    _sampleTimer = Timer.periodic(
+      _fixedSampleInterval,
+      (_) => unawaited(_sampleCurrentPosition()),
+    );
+    if (positionStreamOverride == null) {
+      unawaited(flushPendingLocationUploads());
+    }
   }
 
   void _onPosition(Position position) {
@@ -342,6 +399,13 @@ class PresenceTrackerService {
 
   Future<void> _heartbeat() async {
     if (_subscription == null || !_authorizationIsCurrent) return;
+    final lastLocation = _lastSuccessfulLocationAt;
+    if (lastLocation != null &&
+        DateTime.now().difference(lastLocation) <
+            Duration(seconds: _config.heartbeatSeconds) +
+                const Duration(minutes: 1)) {
+      return;
+    }
     if (_sending) return;
     final generation = _generation;
     _sending = true;
@@ -368,15 +432,109 @@ class PresenceTrackerService {
     _sending = true;
     try {
       _lastSentAt = DateTime.now();
-      final keepTracking = await _api.ping(position);
-      if (keepTracking == false && generation == _generation) {
+      // Keep the injected stream path isolated from platform storage/network;
+      // production always persists before attempting the direct online ping.
+      if (positionStreamOverride != null) {
+        final keepTracking = await _api.ping(position);
+        if (keepTracking == false && generation == _generation) {
+          await _expireAuthorization();
+        }
+        return;
+      }
+      final queued = await _queuePosition(position);
+      if (queued == null) return;
+      final keepTracking = await _api.pingQueued(
+        position,
+        queued.clientRecordId,
+      );
+      if (keepTracking == true) {
+        _lastSuccessfulLocationAt = DateTime.now();
+        await PresenceLocationQueue.instance.removeIds([queued.id]);
+      } else if (keepTracking == false && generation == _generation) {
         await _expireAuthorization();
+        unawaited(BackgroundSyncManager.instance.scheduleOneOffUpload());
+      } else {
+        unawaited(BackgroundSyncManager.instance.scheduleOneOffUpload());
       }
     } catch (error) {
-      // Offline: the next movement or heartbeat retries.
-      if (kDebugMode) debugPrint('Presence ping failed: $error');
+      if (kDebugMode) debugPrint('Presence location queue failed: $error');
+      unawaited(BackgroundSyncManager.instance.scheduleOneOffUpload());
     } finally {
       _sending = false;
+    }
+  }
+
+  Future<void> _sampleCurrentPosition() async {
+    if (_subscription == null || !_authorizationIsCurrent || _suspended) return;
+    try {
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 25),
+        ),
+      );
+      final age = DateTime.now().difference(position.timestamp);
+      if (age > _maxFixAge || age < const Duration(seconds: -15)) return;
+      _latest = position;
+      await _send(position);
+    } catch (error) {
+      if (kDebugMode)
+        debugPrint('Presence scheduled location sample failed: $error');
+    }
+  }
+
+  Future<PresenceLocationRecord?> _queuePosition(Position position) async {
+    final attendanceId = _config.attendanceId;
+    if (attendanceId == null || position.accuracy <= 0) return null;
+    final preferences = Preferences();
+    final origin = (await preferences.getConfiguredAppUrl())
+        .replaceFirst(RegExp(r'/+$'), '');
+    final employeeId = await preferences.getUserId();
+    if (employeeId <= 0) return null;
+    final record = await PresenceLocationQueue.instance.add(
+      clientRecordId: const Uuid().v4(),
+      serverOrigin: origin,
+      employeeId: employeeId,
+      attendanceId: attendanceId,
+      latitude: position.latitude,
+      longitude: position.longitude,
+      accuracy: position.accuracy,
+      capturedAt: position.timestamp,
+    );
+    return record;
+  }
+
+  /// Upload a bounded batch so reconnecting devices don't create a burst of
+  /// one request per missed GPS sample. Server acknowledgements are idempotent.
+  Future<void> flushPendingLocationUploads() async {
+    if (_flushingQueue || _sending) return;
+    _flushingQueue = true;
+    try {
+      final preferences = Preferences();
+      final origin = (await preferences.getConfiguredAppUrl())
+          .replaceFirst(RegExp(r'/+$'), '');
+      final employeeId = await preferences.getUserId();
+      if (employeeId <= 0) return;
+      for (var pass = 0; pass < _queueBatchesPerPass; pass++) {
+        final pending = await PresenceLocationQueue.instance.pending(
+          serverOrigin: origin,
+          employeeId: employeeId,
+          limit: _queueBatchSize,
+        );
+        if (pending.isEmpty) return;
+        final handled = await _api.syncBatch(pending);
+        if (handled == null || handled.isEmpty) return;
+        await PresenceLocationQueue.instance.removeIds(
+          pending
+              .where((record) => handled.contains(record.clientRecordId))
+              .map((record) => record.id),
+        );
+        if (handled.length < pending.length) return;
+      }
+    } catch (error) {
+      if (kDebugMode) debugPrint('Presence location batch sync failed: $error');
+    } finally {
+      _flushingQueue = false;
     }
   }
 
@@ -403,7 +561,7 @@ class PresenceTrackerService {
         accuracy: LocationAccuracy.medium,
         distanceFilter: distance,
         activityType: ActivityType.other,
-        pauseLocationUpdatesAutomatically: true,
+        pauseLocationUpdatesAutomatically: false,
         allowBackgroundLocationUpdates: true,
         showBackgroundLocationIndicator: true,
       );

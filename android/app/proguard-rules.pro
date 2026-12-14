@@ -2,6 +2,9 @@
 # (flutter_proguard_rules.pro) and by each plugin AAR's own consumer rules.
 # Only app-specific and cross-cutting rules belong here.
 
+# SLF4J's optional binding is not packaged; the API falls back to its no-op logger.
+-dontwarn org.slf4j.impl.StaticLoggerBinder
+
 # App entry points reached by name (manifest / Flutter method channels).
 -keep class com.kneayerng.hrms.MainActivity { *; }
 -keep class com.kneayerng.hrms.security.** { *; }
