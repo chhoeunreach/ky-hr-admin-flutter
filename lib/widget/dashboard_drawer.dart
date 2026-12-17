@@ -52,198 +52,191 @@ class DashboardDrawer extends StatelessWidget {
     final branchName = dashboardProvider.branch.trim();
     final paymentQrCodes = dashboardProvider.paymentQrCodes;
     final screen = MediaQuery.sizeOf(context);
-    final safeTop = MediaQuery.paddingOf(context).top;
     final isMobile = screen.width < 720;
     final drawerWidth = (screen.width * 0.80).clamp(264.0, 320.0).toDouble();
     return Drawer(
       width: drawerWidth,
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
-      child: Padding(
-        // Keep the mobile top navigation visible above the drawer surface.
-        padding: EdgeInsets.only(top: isMobile ? safeTop + 56 : 0),
-        child: Container(
-          decoration: BoxDecoration(
-            color: enterprise.isLight ? AppColors.white : null,
-            gradient: enterprise.isLight ? null : enterprise.pageGradient,
-            borderRadius: isMobile
-                ? const BorderRadius.horizontal(right: Radius.circular(24))
-                : BorderRadius.zero,
-            border: enterprise.isLight
-                ? Border.all(color: enterprise.primary.withValues(alpha: .10))
-                : null,
-            boxShadow: [
-              BoxShadow(
-                color: enterprise.primary.withValues(alpha: .14),
-                blurRadius: 24,
-                offset: const Offset(8, 4),
+      // The drawer fills the full height from the top edge of the screen;
+      // its content starts below the status bar (SafeArea).
+      child: Container(
+        decoration: BoxDecoration(
+          color: enterprise.isLight ? AppColors.white : null,
+          gradient: enterprise.isLight ? null : enterprise.pageGradient,
+          borderRadius: isMobile
+              ? const BorderRadius.horizontal(right: Radius.circular(24))
+              : BorderRadius.zero,
+          border: enterprise.isLight
+              ? Border.all(color: enterprise.primary.withValues(alpha: .10))
+              : null,
+          boxShadow: [
+            BoxShadow(
+              color: enterprise.primary.withValues(alpha: .14),
+              blurRadius: 24,
+              offset: const Offset(8, 4),
+            ),
+          ],
+        ),
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.only(top: 8, bottom: 12),
+            children: [
+              if (enterprise.isLight) _profileHeader(context, enterprise),
+              _paymentQrHeader(
+                context,
+                enterprise,
+                branchName.isEmpty ? 'Branch' : branchName,
+                paymentQrCodes,
               ),
-            ],
-          ),
-          child: SafeArea(
-            top: false,
-            child: ListView(
-              padding: const EdgeInsets.only(top: 8, bottom: 12),
-              children: [
-                if (enterprise.isLight) _profileHeader(context, enterprise),
-                _paymentQrHeader(
+              ...[
+                _drawerSectionLabel(enterprise, 'Services'),
+                _drawerMenuItem(context, enterprise,
+                    icon: Icons.dashboard_outlined,
+                    label: translate('pos.dashboard'),
+                    permissionKey: 'sell-staff-report', onTap: () {
+                  Navigator.of(context).pop();
+                  Get.to(() => const PosWorkspaceScreen());
+                }),
+                _sellOutDrawerItem(context, enterprise,
+                    translate('home_screen.service_sell'), Icons.point_of_sale),
+                _sellOutDrawerItem(
                   context,
                   enterprise,
-                  branchName.isEmpty ? 'Branch' : branchName,
-                  paymentQrCodes,
+                  translate('home_screen.service_sell_sim'),
+                  Icons.sim_card,
+                  serviceTypeValue: 'SellSim',
                 ),
-                ...[
-                  _drawerSectionLabel(enterprise, 'Services'),
-                  _drawerMenuItem(context, enterprise,
-                      icon: Icons.dashboard_outlined,
-                      label: translate('pos.dashboard'),
-                      permissionKey: 'sell-staff-report', onTap: () {
+                _sellOutDrawerItem(
+                    context,
+                    enterprise,
+                    translate('home_screen.service_material'),
+                    Icons.inventory_2_outlined),
+                _sellOutDrawerItem(
+                    context,
+                    enterprise,
+                    translate('home_screen.service_iron'),
+                    Icons.local_laundry_service),
+                _sellOutDrawerItem(
+                    context,
+                    enterprise,
+                    translate('home_screen.service_repair'),
+                    Icons.build_circle_outlined),
+                _sellOutDrawerItem(
+                    context,
+                    enterprise,
+                    translate('home_screen.service_buy_in'),
+                    Icons.add_shopping_cart),
+                _sellOutDrawerItem(
+                  context,
+                  enterprise,
+                  translate('home_screen.service_icloud_cus'),
+                  Icons.cloud_outlined,
+                  serviceTypeValue: 'iCloud Cus',
+                ),
+                _drawerDivider(enterprise),
+                _drawerSectionLabel(enterprise, 'Tools'),
+                _drawerMenuItem(context, enterprise,
+                    icon: Icons.dynamic_feed_outlined,
+                    label: translate('community.social_feed'),
+                    permissionKey: 'social-feed', onTap: () {
+                  Navigator.of(context).pop();
+                  Get.to(() => const SocialFeedScreen());
+                }),
+                _drawerMenuItem(
+                  context,
+                  enterprise,
+                  icon: Icons.calculate_outlined,
+                  label: translate('loan_calculate_screen.loan_calculator'),
+                  permissionKey: 'loan',
+                  onTap: () {
                     Navigator.of(context).pop();
-                    Get.to(() => const PosWorkspaceScreen());
-                  }),
-                  _sellOutDrawerItem(
-                      context,
-                      enterprise,
-                      translate('home_screen.service_sell'),
-                      Icons.point_of_sale),
-                  _sellOutDrawerItem(
-                    context,
-                    enterprise,
-                    translate('home_screen.service_sell_sim'),
-                    Icons.sim_card,
-                    serviceTypeValue: 'SellSim',
-                  ),
-                  _sellOutDrawerItem(
-                      context,
-                      enterprise,
-                      translate('home_screen.service_material'),
-                      Icons.inventory_2_outlined),
-                  _sellOutDrawerItem(
-                      context,
-                      enterprise,
-                      translate('home_screen.service_iron'),
-                      Icons.local_laundry_service),
-                  _sellOutDrawerItem(
-                      context,
-                      enterprise,
-                      translate('home_screen.service_repair'),
-                      Icons.build_circle_outlined),
-                  _sellOutDrawerItem(
-                      context,
-                      enterprise,
-                      translate('home_screen.service_buy_in'),
-                      Icons.add_shopping_cart),
-                  _sellOutDrawerItem(
-                    context,
-                    enterprise,
-                    translate('home_screen.service_icloud_cus'),
-                    Icons.cloud_outlined,
-                    serviceTypeValue: 'iCloud Cus',
-                  ),
-                  _drawerDivider(enterprise),
-                  _drawerSectionLabel(enterprise, 'Tools'),
-                  _drawerMenuItem(context, enterprise,
-                      icon: Icons.dynamic_feed_outlined,
-                      label: translate('community.social_feed'),
-                      permissionKey: 'social-feed', onTap: () {
+                    Get.to(() => LoanCalculateScreen());
+                  },
+                ),
+                _drawerMenuItem(
+                  context,
+                  enterprise,
+                  icon: Icons.campaign_outlined,
+                  label: translate('dashboard_screen.social_rewards'),
+                  permissionKey: 'social-rewards',
+                  onTap: () {
                     Navigator.of(context).pop();
-                    Get.to(() => const SocialFeedScreen());
-                  }),
-                  _drawerMenuItem(
-                    context,
-                    enterprise,
-                    icon: Icons.calculate_outlined,
-                    label: translate('loan_calculate_screen.loan_calculator'),
-                    permissionKey: 'loan',
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      Get.to(() => LoanCalculateScreen());
-                    },
+                    Get.to(
+                        () => SocialSubmissionScreen(employeeId: employeeId));
+                  },
+                ),
+                _drawerMenuItem(
+                  context,
+                  enterprise,
+                  icon: Icons.badge_rounded,
+                  label: translate('dashboard_screen.view_my_card'),
+                  permissionKey: 'id-card',
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    Get.to(() => const FrontSidePreviewPage());
+                  },
+                ),
+                _drawerMenuItem(
+                  context,
+                  enterprise,
+                  icon: Icons.link,
+                  label: translate('more_screen.links'),
+                  permissionKey: 'links',
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    Get.to(() => const LinkListScreen());
+                  },
+                ),
+                _drawerMenuItem(
+                  context,
+                  enterprise,
+                  icon: Icons.inventory_2_outlined,
+                  label: translate('more_screen.admin_assets'),
+                  permissionKey: 'assets-admin',
+                  extraHideCheck: () => !AssetPermissions.canOpenAdmin(
+                    context.watch<DashboardProvider>().features,
                   ),
-                  _drawerMenuItem(
-                    context,
-                    enterprise,
-                    icon: Icons.campaign_outlined,
-                    label: translate('dashboard_screen.social_rewards'),
-                    permissionKey: 'social-rewards',
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      Get.to(
-                          () => SocialSubmissionScreen(employeeId: employeeId));
-                    },
-                  ),
-                  _drawerMenuItem(
-                    context,
-                    enterprise,
-                    icon: Icons.badge_rounded,
-                    label: translate('dashboard_screen.view_my_card'),
-                    permissionKey: 'id-card',
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      Get.to(() => const FrontSidePreviewPage());
-                    },
-                  ),
-                  _drawerMenuItem(
-                    context,
-                    enterprise,
-                    icon: Icons.link,
-                    label: translate('more_screen.links'),
-                    permissionKey: 'links',
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      Get.to(() => const LinkListScreen());
-                    },
-                  ),
-                  _drawerMenuItem(
-                    context,
-                    enterprise,
-                    icon: Icons.inventory_2_outlined,
-                    label: translate('more_screen.admin_assets'),
-                    permissionKey: 'assets-admin',
-                    extraHideCheck: () => !AssetPermissions.canOpenAdmin(
-                      context.watch<DashboardProvider>().features,
-                    ),
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      Get.to(() => const AdminAssetListScreen());
-                    },
-                  ),
-                  _drawerMenuItem(
-                    context,
-                    enterprise,
-                    icon: Icons.build_circle_outlined,
-                    label: translate('dashboard_screen.repair_list'),
-                    permissionKey: 'repair',
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      Get.to(() => const RepairDevicePage());
-                    },
-                  ),
-                  _drawerMenuItem(
-                    context,
-                    enterprise,
-                    icon: Icons.groups_outlined,
-                    label: translate('more_screen.team_sheet'),
-                    permissionKey: 'team-sheet',
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      Get.to(() => TeamSheetScreen());
-                    },
-                  ),
-                  _drawerMenuItem(
-                    context,
-                    enterprise,
-                    icon: Icons.folder_shared_outlined,
-                    label: translate('more_screen.company_documents'),
-                    permissionKey: 'company-documents',
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      Get.to(() => const CompanyDocumentsScreen());
-                    },
-                  ),
-                ],
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    Get.to(() => const AdminAssetListScreen());
+                  },
+                ),
+                _drawerMenuItem(
+                  context,
+                  enterprise,
+                  icon: Icons.build_circle_outlined,
+                  label: translate('dashboard_screen.repair_list'),
+                  permissionKey: 'repair',
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    Get.to(() => const RepairDevicePage());
+                  },
+                ),
+                _drawerMenuItem(
+                  context,
+                  enterprise,
+                  icon: Icons.groups_outlined,
+                  label: translate('more_screen.team_sheet'),
+                  permissionKey: 'team-sheet',
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    Get.to(() => TeamSheetScreen());
+                  },
+                ),
+                _drawerMenuItem(
+                  context,
+                  enterprise,
+                  icon: Icons.folder_shared_outlined,
+                  label: translate('more_screen.company_documents'),
+                  permissionKey: 'company-documents',
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    Get.to(() => const CompanyDocumentsScreen());
+                  },
+                ),
               ],
-            ),
+            ],
           ),
         ),
       ),
@@ -420,8 +413,9 @@ class DashboardDrawer extends StatelessWidget {
           CircleAvatar(
             radius: 25,
             backgroundColor: enterprise.primary.withValues(alpha: .12),
-            backgroundImage:
-                avatarUrl.startsWith('http') ? CachedNetworkImageProvider(avatarUrl) : null,
+            backgroundImage: avatarUrl.startsWith('http')
+                ? CachedNetworkImageProvider(avatarUrl)
+                : null,
             child: avatarUrl.startsWith('http')
                 ? null
                 : Text(
