@@ -332,9 +332,8 @@ class PaySlipScreenState extends State<PaySlipScreen> {
                                     .read<PaySlipProvider>()
                                     .getPaySlipData(
                                         selectedYear, selectedMonth + 1);
-                                setState(() {
-                                  EasyLoading.dismiss(animation: true);
-                                });
+                                EasyLoading.dismiss(animation: true);
+                                if (mounted) setState(() {});
                               },
                               child: Container(
                                 width: double.infinity,

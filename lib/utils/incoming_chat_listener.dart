@@ -1,3 +1,4 @@
+import 'package:cnattendance/services/user_block_service.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -38,6 +39,7 @@ class IncomingChatListener {
 
     await _subscription?.cancel();
     _activeUsername = username;
+    unawaited(UserBlockService.instance.ensureLoaded(username));
     _isPrimed = false;
 
     _subscription = FirebaseFirestore.instance
@@ -62,6 +64,12 @@ class IncomingChatListener {
 
         final sender = (data['sender'] ?? '').toString().trim();
         if (sender.isEmpty || sender == _activeUsername) {
+          continue;
+        }
+        // No alert or unread badge for people this user blocked. Wait for
+        // the list so a message arriving at start-up is checked too.
+        await UserBlockService.instance.ensureLoaded(username);
+        if (UserBlockService.instance.isBlockedUsername(sender)) {
           continue;
         }
 

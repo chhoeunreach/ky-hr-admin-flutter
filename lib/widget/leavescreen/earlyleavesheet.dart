@@ -106,6 +106,15 @@ class EarlyLeaveSheetState extends State<EarlyLeaveSheet> {
   }
 
   @override
+  void dispose() {
+    reason.dispose();
+    startTime.dispose();
+    endTime.dispose();
+    issueDate.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final provider = Provider.of<LeaveProvider>(context);
     final enterprise = EnterpriseTheme.of(context);

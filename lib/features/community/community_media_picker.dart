@@ -1,11 +1,12 @@
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 import 'community_api.dart';
 import 'community_device_gallery.dart';
+import 'community_gallery.dart';
 import 'community_media.dart';
 import 'community_strings.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
@@ -21,6 +22,13 @@ Future<List<PlatformFile>> pickCommunityMedia(
   bool multiple = true,
   int maxSelection = 10,
 }) async {
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    // Google Play's Photo and Video Permissions policy: use the system
+    // Photo Picker, which needs no media permission, instead of reading
+    // the whole library.
+    return pickCommunityGalleryMedia(type,
+        multipleImages: multiple, limit: maxSelection);
+  }
   final files = await Navigator.of(context).push<List<PlatformFile>>(
       MaterialPageRoute(
           fullscreenDialog: true,

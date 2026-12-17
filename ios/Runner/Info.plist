@@ -46,15 +46,15 @@
 	<key>NFCReaderUsageDescription</key>
 	<string>KY CHECKIN uses NFC to scan tags and sync them with the server.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>KY CHECKIN uses the camera to scan QR codes and support facial recognition.</string>
+	<string>KY CHECKIN uses the camera to scan QR codes, take attendance selfies and face check-in photos, and take photos or videos to share in posts, stories and chat.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>KY CHECKIN uses Face ID to help you check in and check out securely.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>KY CHECKIN uses your location for attendance and live location tracking during an active delivery or Branch Route, including when you switch apps.</string>
+	<string>KY CHECKIN uses your location for attendance, to confirm you are at your work location between check-in and check-out (only during work hours, when your company turns this on), and for live tracking during an active delivery or Branch Route, including when you switch apps.</string>
 	<key>NSLocationUsageDescription</key>
-	<string>KY CHECKIN uses your location for attendance and live location tracking during an active delivery or Branch Route.</string>
+	<string>KY CHECKIN uses your location when you check in or out, for work-zone tracking during your assigned shift when enabled and allowed, and during an active delivery or Branch Route.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>KY CHECKIN uses your location for attendance and live location tracking during an active delivery or Branch Route.</string>
+	<string>KY CHECKIN uses your location when you check in or out, for work-zone tracking during your assigned shift when enabled and allowed, and during an active delivery or Branch Route.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>KY CHECKIN needs microphone access so you can send voice messages in chat.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

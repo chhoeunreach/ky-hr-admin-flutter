@@ -114,6 +114,27 @@ void main() {
       expect(assetFinder, findsOneWidget);
     });
 
+    testWidgets('phone drawer starts at the top edge, content below the status bar',
+        (tester) async {
+      tester.view.devicePixelRatio = 3;
+      tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+      tester.view.padding = const FakeViewPadding(top: 47 * 3);
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(createDrawerTestWidget(features: {}));
+      await tester.pumpAndSettle();
+      tester.state<ScaffoldState>(find.byType(Scaffold)).openDrawer();
+      await tester.pumpAndSettle();
+
+      final surface = find
+          .descendant(of: find.byType(Drawer), matching: find.byType(Container))
+          .first;
+      expect(tester.getTopLeft(surface).dy, 0);
+      final list = find.descendant(
+          of: find.byType(Drawer), matching: find.byType(ListView));
+      expect(tester.getTopLeft(list).dy, greaterThanOrEqualTo(47));
+    });
+
     testWidgets('renders Asset Management in DashboardDrawer in English', (tester) async {
       await tester.pumpWidget(createDrawerTestWidget(
         features: {},

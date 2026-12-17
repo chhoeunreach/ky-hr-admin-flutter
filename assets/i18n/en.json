@@ -1,4 +1,44 @@
 {
+  "chat_block": {
+    "block": "Block",
+    "unblock": "Unblock",
+    "cancel": "Cancel",
+    "block_title": "Block {name}?",
+    "unblock_title": "Unblock {name}?",
+    "block_message": "You will no longer see their new messages, posts, comments or stories, or get their chat alerts. They are not told that you blocked them.",
+    "unblock_message": "You will see their new messages again. Messages sent while they were blocked stay hidden.",
+    "blocked": "User blocked.",
+    "unblocked": "User unblocked.",
+    "banner": "You blocked {name}. You can't send or receive new messages."
+  },
+  "background_location": {
+    "title": "Background location",
+    "delivery_message": "KY CHECKIN collects your location to track your active delivery and share its live route with authorized managers, even when the app is closed or not in use. Tracking stops when you finish the delivery.",
+    "branch_route_message": "KY CHECKIN collects your location to record your branch visit route and share it with authorized managers, even when the app is closed or not in use. Tracking stops when you finish the route.",
+    "notification_note": "A notification stays visible while tracking is active.",
+    "settings_hint": "On the next screen, choose “Allow all the time”. You can change this at any time in your phone settings.",
+    "decline": "No thanks",
+    "accept": "Continue"
+  },
+  "presence_tracking": {
+    "work_window_required": "Location sharing is available only while you are checked in and within your assigned shift.",
+    "status_inside": "Workplace area: inside.",
+    "status_outside": "Workplace area: outside.",
+    "status_unknown": "Workplace area: unclear because GPS accuracy cannot confirm it.",
+    "consent_title": "Work-hours presence",
+    "consent_message": "When you allow this feature, the app shares your location with authorized HR staff while you are checked in and within your assigned shift. Tracking pauses on approved leave, weekly days off and holidays. HR can use the work-zone status to review departures. Your employer may configure alerts. You can turn off this app’s location access in your phone settings.",
+    "not_now": "Not now",
+    "continue": "Continue",
+    "notification_title": "Work-hours presence is on",
+    "notification_text": "Location is shared only while you are checked in and within your assigned shift."
+  },
+  "session_control": {
+    "cleared_title": "Signed out by administrator",
+    "cleared_message": "Your session on this phone was ended by HR/Admin. Please sign in again.",
+    "expired_title": "Session expired",
+    "expired_message": "Your session has expired. Please sign in again.",
+    "ok": "OK"
+  },
   "filter": "Filter",
   "royal": {
     "send_location": "Send location",
@@ -1157,6 +1197,14 @@
     "close": "Close"
   },
   "community": {
+    "block_user": "Block user",
+    "block": "Block",
+    "user_blocked": "User blocked.",
+    "user_unblocked": "User unblocked.",
+    "unblock": "Unblock",
+    "blocked_people": "Blocked people",
+    "you_have_not_blocked_anyone": "You have not blocked anyone.",
+    "you_will_no_longer_see_their_posts_comments_or_stories_they_are_not_notified_you_can_unblock_them_in_blocked_people": "You will no longer see their posts, comments or stories. They are not notified. You can unblock them in Blocked people.",
     "download_offline": "Download offline",
     "ready_offline": "Ready offline",
     "downloading": "Downloading",

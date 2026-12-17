@@ -304,6 +304,7 @@ class _AddMembersDialogState extends State<AddMembersDialog> {
     } catch (error) {
       if (kDebugMode) debugPrint('Group info: failed to load contacts: $error');
     }
+    if (!mounted) return;
     setState(() => _loading = false);
   }
 

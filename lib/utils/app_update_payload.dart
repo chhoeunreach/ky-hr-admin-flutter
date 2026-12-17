@@ -1,6 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cnattendance/utils/app_device_info.dart';
+import 'package:http/http.dart' as http;
+import 'package:package_info_plus/package_info_plus.dart';
 
 const _androidFallbackUrl = 'https://hr.kneayerng.com';
 const _iosFallbackUrl = 'https://testflight.apple.com/join/hPG4ZA38';
@@ -96,3 +99,84 @@ Uri appUpdateDownloadUri(String? url, {bool? isIOS}) =>
     _httpUri(url) ??
     Uri.parse(
         (isIOS ?? Platform.isIOS) ? _iosFallbackUrl : _androidFallbackUrl);
+
+/// Installers whose apps may only update through that store.
+const _googlePlayInstallers = {
+  'com.android.vending',
+  'com.google.android.feedback'
+};
+const _appStoreInstaller = 'com.apple';
+const _appStoreHosts = {'apps.apple.com', 'itunes.apple.com'};
+
+/// App Store ID for the App Store page, e.g. --dart-define=KY_APP_STORE_ID=1234567890.
+const _appStoreId = String.fromEnvironment('KY_APP_STORE_ID');
+
+/// Keeps store installs on their store's update path.
+///
+/// Google Play forbids Play apps from updating outside Play (Device and
+/// Network Abuse policy), and an App Store app must not send users to
+/// TestFlight or another download page. Sideloaded APKs and TestFlight builds
+/// keep the server-configured link.
+Uri storeCompliantUpdateUri(
+  Uri configured, {
+  required bool isIOS,
+  required String? installerStore,
+  required String packageName,
+}) {
+  if (!isIOS && _googlePlayInstallers.contains(installerStore)) {
+    if (configured.host == 'play.google.com') return configured;
+    return Uri.https(
+        'play.google.com', '/store/apps/details', {'id': packageName});
+  }
+  if (isIOS && installerStore == _appStoreInstaller) {
+    if (_appStoreHosts.contains(configured.host)) return configured;
+    return _appStoreId.isNotEmpty
+        ? Uri.https('apps.apple.com', '/app/id$_appStoreId')
+        : _appStoreHome;
+  }
+  return configured;
+}
+
+/// [storeCompliantUpdateUri] for the running app.
+Future<Uri> resolveAppUpdateLaunchUri(Uri configured,
+    {http.Client? client}) async {
+  try {
+    final info = await PackageInfo.fromPlatform();
+    final uri = storeCompliantUpdateUri(
+      configured,
+      isIOS: Platform.isIOS,
+      installerStore: info.installerStore,
+      packageName: info.packageName,
+    );
+    if (uri == _appStoreHome) {
+      return await appStoreListingUri(info.packageName, client: client) ?? uri;
+    }
+    return uri;
+  } catch (_) {
+    return configured;
+  }
+}
+
+final _appStoreHome = Uri.parse('itms-apps://apps.apple.com/');
+
+/// Finds this app's App Store page from its bundle ID when no App Store ID
+/// was built in, so Update opens the app's own listing.
+Future<Uri?> appStoreListingUri(String bundleId, {http.Client? client}) async {
+  final httpClient = client ?? http.Client();
+  try {
+    final response = await httpClient
+        .get(Uri.https('itunes.apple.com', '/lookup', {'bundleId': bundleId}))
+        .timeout(const Duration(seconds: 5));
+    if (response.statusCode != 200) return null;
+    final results = (jsonDecode(response.body) as Map)['results'];
+    final url = results is List && results.isNotEmpty && results.first is Map
+        ? (results.first as Map)['trackViewUrl']?.toString()
+        : null;
+    final uri = Uri.tryParse(url ?? '');
+    return uri != null && _appStoreHosts.contains(uri.host) ? uri : null;
+  } catch (_) {
+    return null;
+  } finally {
+    if (client == null) httpClient.close();
+  }
+}

@@ -8,6 +8,7 @@ import 'package:cnattendance/features/community/community_media_picker.dart';
 import 'package:cnattendance/features/community/community_strings.dart';
 import 'package:cnattendance/features/community/social_feed_screen.dart';
 import 'package:cnattendance/provider/dashboardprovider.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -201,6 +202,29 @@ void main() {
     expect(android.videoSources, [ImageSource.gallery]);
   });
 
+  testWidgets(
+      'Android feed media uses the system Photo Picker, not the library',
+      (tester) async {
+    final gallery = ImagePickerPlatform.instance as _Gallery;
+    gallery.images = [
+      _media('one.jpg'),
+      _media('two.png'),
+      _media('three.png')
+    ];
+    late List<PlatformFile> picked;
+    await tester.pumpWidget(MaterialApp(
+        home: Builder(
+            builder: (context) => TextButton(
+                onPressed: () async => picked =
+                    await pickCommunityMedia(context, 'image', maxSelection: 2),
+                child: const Text('pick')))));
+    await tester.tap(find.text('pick'));
+    await tester.pumpAndSettle();
+    expect(gallery.photoCalls, 1);
+    expect(find.byType(CommunityMediaPicker), findsNothing);
+    expect(picked.map((file) => file.name), ['one.jpg', 'two.png']);
+  });
+
   test('iOS story photo selection uses Photos without requesting full metadata',
       () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
@@ -260,7 +284,9 @@ void main() {
     expect(find.text('two.png'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
-  });
+  },
+      // The in-app gallery is iOS-only; Android uses the system Photo Picker.
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('canceling gallery selection leaves the user on the feed',
       (tester) async {
@@ -277,7 +303,9 @@ void main() {
     expect(find.byType(SocialFeedScreen), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
-  });
+  },
+      // The in-app gallery is iOS-only; Android uses the system Photo Picker.
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('composer Photo button opens the in-app gallery', (tester) async {
     debugCommunityGalleryLoader =
@@ -299,7 +327,9 @@ void main() {
     expect(find.text('attached.jpg'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
-  });
+  },
+      // The in-app gallery is iOS-only; Android uses the system Photo Picker.
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('Create Post opens the in-app gallery for Photo and Video',
       (tester) async {
@@ -322,7 +352,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
-  });
+  },
+      // The in-app gallery is iOS-only; Android uses the system Photo Picker.
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('Create Story opens the in-app gallery', (tester) async {
     debugCommunityGalleryLoader = _galleryLoader([_galleryItem('story.jpg')]);
@@ -338,7 +370,9 @@ void main() {
     expect(find.text(communityText('Share story')), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
-  });
+  },
+      // The in-app gallery is iOS-only; Android uses the system Photo Picker.
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('feed composer opens a writable Create post screen',
       (tester) async {
@@ -436,7 +470,9 @@ void main() {
     expect(find.text('Our team offsite'), findsWidgets);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
-  });
+  },
+      // The in-app gallery is iOS-only; Android uses the system Photo Picker.
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('Create Post keeps typed text while adding media from gallery',
       (tester) async {
@@ -467,7 +503,9 @@ void main() {
     expect(find.text('Quarterly update!'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
-  });
+  },
+      // The in-app gallery is iOS-only; Android uses the system Photo Picker.
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('Create Post typed text stays legible in dark mode',
       (tester) async {
@@ -535,7 +573,9 @@ void main() {
     expect(attempts, 2);
     expect(find.byType(CommunityMediaPicker), findsNothing);
     await tester.pumpWidget(const SizedBox());
-  });
+  },
+      // The in-app gallery is iOS-only; Android uses the system Photo Picker.
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('Create Post publishes a Facebook-style white-text background',
       (tester) async {

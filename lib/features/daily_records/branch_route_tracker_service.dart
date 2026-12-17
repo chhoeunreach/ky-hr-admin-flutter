@@ -1,3 +1,5 @@
+import 'package:cnattendance/features/attendance/presence_tracker_service.dart';
+import 'package:cnattendance/features/location/background_location_disclosure.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -56,6 +58,11 @@ class BranchRouteTrackerService {
       return false;
     }
     if (permission == LocationPermission.always) return true;
+    // Google Play requires this disclosure before the background prompt.
+    if (!await showBackgroundLocationDisclosure(
+        BackgroundLocationPurpose.branchRoute)) {
+      return false;
+    }
     final always = await Permission.locationAlways.request();
     return always.isGranted &&
         await Geolocator.checkPermission() == LocationPermission.always;
@@ -95,6 +102,8 @@ class BranchRouteTrackerService {
     _pendingPoints.clear();
     isTracking.value = true;
     if (skipNativeTrackingForTesting) return true;
+    // The mission owns the shared GPS stream; presence reporting pauses.
+    await PresenceTrackerService.instance.suspend();
     _subscription = Geolocator.getPositionStream(
       locationSettings: _settings(),
     ).listen(
@@ -278,5 +287,6 @@ class BranchRouteTrackerService {
     _lastPoint = null;
     _pendingPoints.clear();
     isTracking.value = false;
+    unawaited(PresenceTrackerService.instance.resume());
   }
 }

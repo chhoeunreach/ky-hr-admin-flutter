@@ -64,4 +64,11 @@ class EditAdvanceSalaryController extends GetxController {
     getAdvanceSalaryDetail(Get.arguments["id"]);
     super.onInit();
   }
+
+  @override
+  void onClose() {
+    descriptionController.dispose();
+    expensesController.dispose();
+    super.onClose();
+  }
 }

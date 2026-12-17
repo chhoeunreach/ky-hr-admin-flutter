@@ -1,3 +1,4 @@
+import 'package:cnattendance/features/attendance/presence_tracker_service.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:core';
@@ -964,8 +965,6 @@ class DashboardProvider with ChangeNotifier {
         );
         return true;
       } else {
-        Future.error(
-            'Location is not detected. Please check if location is enabled and try again.');
         return false;
       }
     } catch (e) {
@@ -1076,10 +1075,28 @@ class DashboardProvider with ChangeNotifier {
   Future<String> onSendLocation() async {
     try {
       final Preferences preferences = Preferences();
+      final requestedAt = DateTime.now();
+      final config = await PresenceApi(preferences: preferences).config();
+      if (config == null ||
+          !config.tracking ||
+          config.trackingValidForSeconds <= 0) {
+        throw translate('presence_tracking.work_window_required');
+      }
+      final validUntil = requestedAt.add(
+        Duration(seconds: config.trackingValidForSeconds),
+      );
+      if (!DateTime.now().isBefore(validUntil)) {
+        throw translate('presence_tracking.work_window_required');
+      }
+
       final position = await LocationStatus().determinePosition(
         await preferences.getWorkSpace(),
         forceHighAccuracy: true,
       );
+
+      if (!DateTime.now().isBefore(validUntil)) {
+        throw translate('presence_tracking.work_window_required');
+      }
 
       locationStatus.update('latitude', (value) => position.latitude);
       locationStatus.update('longitude', (value) => position.longitude);
@@ -1101,6 +1118,7 @@ class DashboardProvider with ChangeNotifier {
         'latitude': position.latitude.toString(),
         'longitude': position.longitude.toString(),
         'accuracy': position.accuracy.toString(),
+        'captured_at': position.timestamp.toUtc().toIso8601String(),
         'device_name': deviceDetails.deviceName,
         'device_model': deviceDetails.deviceModel,
         'os_version': deviceDetails.osVersion,
@@ -1112,7 +1130,18 @@ class DashboardProvider with ChangeNotifier {
       final responseData = json.decode(response.body);
 
       if (response.statusCode == 200) {
-        return responseData["message"] ?? "Location updated successfully.";
+        final data = responseData['data'];
+        final presenceStatus =
+            data is Map ? data['presence_status']?.toString() : null;
+        final statusMessage = switch (presenceStatus) {
+          'inside' => translate('presence_tracking.status_inside'),
+          'outside' => translate('presence_tracking.status_outside'),
+          'unknown' => translate('presence_tracking.status_unknown'),
+          _ => null,
+        };
+        final message = responseData["message"]?.toString() ??
+            "Location updated successfully.";
+        return statusMessage == null ? message : '$message\n$statusMessage';
       } else {
         if (response.statusCode == 401) {
           preferences.clearPrefs();
@@ -1163,6 +1192,8 @@ class DashboardProvider with ChangeNotifier {
           checkOutAt: attendanceResponse.data.checkOutAt,
           productionTime: attendanceResponse.data.productiveTimeInMin));
       unawaited(refreshMonthlyAttendanceSummary());
+      // Start or stop work-hours presence reporting for the new state.
+      unawaited(PresenceTrackerService.instance.refresh(prompt: true));
 
       return attendanceResponse;
     } else {
@@ -1285,6 +1316,7 @@ class DashboardProvider with ChangeNotifier {
           checkOutAt: attendanceResponse.data.checkOutAt,
           productionTime: attendanceResponse.data.productiveTimeInMin));
       unawaited(refreshMonthlyAttendanceSummary());
+      await PresenceTrackerService.instance.stop();
 
       return attendanceResponse;
     } else {
@@ -1395,6 +1427,12 @@ class DashboardProvider with ChangeNotifier {
           checkOutAt: attendanceResponse.data.checkOutAt,
           productionTime: attendanceResponse.data.productiveTimeInMin));
       unawaited(refreshMonthlyAttendanceSummary());
+      final checkOut = attendanceResponse.data.checkOutAt.trim();
+      if (checkOut.isNotEmpty && checkOut != '-') {
+        await PresenceTrackerService.instance.stop();
+      } else {
+        unawaited(PresenceTrackerService.instance.refresh(prompt: true));
+      }
       noteController.clear();
       return attendanceResponse;
     } else {

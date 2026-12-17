@@ -41,5 +41,11 @@ class AdminCreateAdvanceSalaryController extends GetxController {
       showToast(e.toString());
     }
   }
-}
 
+  @override
+  void onClose() {
+    expensesController.dispose();
+    descriptionController.dispose();
+    super.onClose();
+  }
+}

@@ -326,4 +326,13 @@ class CommentScreenController extends GetxController {
   void removeMember(Member member) {
     mentionList.remove(member);
   }
+
+  @override
+  void onClose() {
+    commentEdit.dispose();
+    commentController.dispose();
+    scrollController.dispose();
+    focusNode.dispose();
+    super.onClose();
+  }
 }

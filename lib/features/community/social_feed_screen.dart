@@ -1,3 +1,4 @@
+import 'package:cnattendance/services/user_block_service.dart';
 import 'reaction_button.dart';
 import 'dart:convert';
 import 'dart:async';
@@ -21,6 +22,7 @@ import 'package:video_thumbnail/video_thumbnail.dart';
 import 'package:cnattendance/provider/dashboardprovider.dart';
 import 'package:cnattendance/widget/dashboard_drawer_scope.dart';
 import 'package:cnattendance/widget/notification/notification_back_button.dart';
+import 'blocked_users_screen.dart';
 import 'community_api.dart';
 import 'community_media_picker.dart';
 import 'community_media.dart';
@@ -617,6 +619,47 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> {
     }
   }
 
+  /// Blocks the author: their posts, comments and stories disappear for
+  /// this user (App Store Guideline 1.2). Undo it in Blocked people.
+  Future<void> _blockAuthor(Map<String, dynamic> post) async {
+    final author = post['author'];
+    final authorId = author is Map ? author['id'] : null;
+    if (authorId is! int) return;
+    final name = author['name']?.toString() ?? '';
+    final confirmed = await _showCommunityDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+                title: Text('${communityText('Block user')}: $name'),
+                content: Text(communityText(
+                    'You will no longer see their posts, comments or stories. They are not notified. You can unblock them in Blocked people.')),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: Text(communityText('Cancel'))),
+                  TextButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: Text(communityText('Block'))),
+                ]));
+    if (confirmed != true || !mounted) return;
+    try {
+      await _api.request('POST', 'social-users/$authorId/block');
+      if (!mounted) return;
+      setState(() => _posts.removeWhere((item) {
+            final itemAuthor = item['author'];
+            return itemAuthor is Map && itemAuthor['id'] == authorId;
+          }));
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(communityText('User blocked.'))));
+      unawaited(_loadStories());
+      // Chat shares this block list.
+      unawaited(UserBlockService.instance.refresh().catchError((_) {}));
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(communityError(error))));
+    }
+  }
+
   Future<void> _reportPost(Map<String, dynamic> post) async {
     final reason = await _showCommunityDialog<String>(
         context: context, builder: (_) => const _ReportPostDialog());
@@ -856,6 +899,7 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> {
                     post['can_delete'] == true ||
                     post['can_pin'] == true ||
                     post['can_report'] == true ||
+                    post['can_block'] == true ||
                     _allows('social_feed.save') ||
                     _allows('social_feed.follow') ||
                     _allows('social_feed.hide'))
@@ -886,6 +930,9 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> {
                             break;
                           case 'hide':
                             _hidePost(post);
+                            break;
+                          case 'block':
+                            _blockAuthor(post);
                             break;
                         }
                       },
@@ -930,6 +977,10 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> {
                               PopupMenuItem(
                                   value: 'hide',
                                   child: Text(communityText('Hide post'))),
+                            if (post['can_block'] == true)
+                              PopupMenuItem(
+                                  value: 'block',
+                                  child: Text(communityText('Block user'))),
                           ]),
               ]),
             ),
@@ -1094,6 +1145,21 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> {
                           MaterialPageRoute(
                               builder: (_) => const SocialSavedPostsScreen())),
                       icon: const Icon(Icons.bookmark_outline)),
+                if (!_isProfile)
+                  IconButton(
+                      tooltip: communityText('Blocked people'),
+                      onPressed: () async {
+                        final changed = await Navigator.push<bool>(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) =>
+                                    BlockedUsersScreen(api: widget.api)));
+                        if (changed == true && mounted) {
+                          unawaited(_load(reset: true));
+                          unawaited(_loadStories());
+                        }
+                      },
+                      icon: const Icon(Icons.person_off_outlined)),
                 IconButton(
                     onPressed: _loading ? null : () => _load(reset: true),
                     icon: const Icon(Icons.refresh)),

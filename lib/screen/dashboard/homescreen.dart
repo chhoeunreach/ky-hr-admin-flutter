@@ -1,3 +1,4 @@
+import 'package:cnattendance/features/attendance/presence_tracker_service.dart';
 import 'package:cnattendance/features/attendance/attendance_popup_video.dart';
 import 'package:cnattendance/features/community/flash_view_presenter.dart';
 import 'dart:async';
@@ -114,11 +115,12 @@ class HomeScreenState extends State<HomeScreen> {
 
   Future<void> onCheckInShortCut() async {
     final pref = Preferences();
+    final provider = Provider.of<DashboardProvider>(context, listen: false);
     if ((await pref.getToken()).isNotEmpty) {
       if ((await pref.getUserAuth())) {
         return;
       }
-      final provider = Provider.of<DashboardProvider>(context, listen: false);
+      if (!mounted) return;
       try {
         isLoading = true;
         setState(() {
@@ -127,47 +129,49 @@ class HomeScreenState extends State<HomeScreen> {
               maskType: EasyLoadingMaskType.black);
         });
         final status = await provider.getCheckInStatus();
-        if (status) {
-          final response = await provider.checkInAttendance();
-          isEnabled = true;
-          if (!mounted) {
-            return;
+        if (!status) {
+          if (mounted) {
+            showToast(translate('attendance_messages.location_required'));
           }
-          if (response.statusCode == 401) {
-            Get.offAll(LoginScreen());
-            return;
-          }
-          setState(() {
-            EasyLoading.dismiss(animation: true);
-            isLoading = false;
-            showDialog(
-              context: context,
-              builder: (context) {
-                return Dialog(
-                  child: CustomAlertDialog(response.message),
-                );
-              },
-            );
-          });
+          return;
         }
+        final response = await provider.checkInAttendance();
+        isEnabled = true;
+        if (!mounted) return;
+        if (response.statusCode == 401) {
+          Get.offAll(LoginScreen());
+          return;
+        }
+        EasyLoading.dismiss(animation: true);
+        showDialog(
+          context: context,
+          builder: (context) {
+            return Dialog(
+              child: CustomAlertDialog(response.message),
+            );
+          },
+        );
       } catch (e) {
         if (kDebugMode) debugPrint(e.toString());
         final message = e.toString();
         final extra =
             await provider.buildWorkspaceDistanceInfoIfNeeded(message);
-        setState(() {
-          EasyLoading.dismiss(animation: true);
-          isLoading = false;
-          showDialog(
-            context: context,
-            builder: (context) {
-              return Dialog(
-                child: CustomAlertDialog(
-                    extra == null ? message : '$message\n\n$extra'),
-              );
-            },
-          );
-        });
+        if (!mounted) return;
+        EasyLoading.dismiss(animation: true);
+        showDialog(
+          context: context,
+          builder: (context) {
+            return Dialog(
+              child: CustomAlertDialog(
+                  extra == null ? message : '$message\n\n$extra'),
+            );
+          },
+        );
+      } finally {
+        // Always clear the overlay: 401, missing GPS, closed screen or error.
+        EasyLoading.dismiss(animation: true);
+        isLoading = false;
+        if (mounted) setState(() {});
       }
     } else {
       showToast(translate('alerts.please_login_first'));
@@ -176,11 +180,12 @@ class HomeScreenState extends State<HomeScreen> {
 
   Future<void> onCheckOutShortCut() async {
     final pref = Preferences();
+    final provider = Provider.of<DashboardProvider>(context, listen: false);
     if ((await pref.getToken()).isNotEmpty) {
       if ((await pref.getUserAuth())) {
         return;
       }
-      final provider = Provider.of<DashboardProvider>(context, listen: false);
+      if (!mounted) return;
       try {
         isLoading = true;
         setState(() {
@@ -189,47 +194,49 @@ class HomeScreenState extends State<HomeScreen> {
               maskType: EasyLoadingMaskType.black);
         });
         final status = await provider.getCheckInStatus();
-        if (status) {
-          final response = await provider.checkOutAttendance();
-          isEnabled = true;
-          if (!mounted) {
-            return;
+        if (!status) {
+          if (mounted) {
+            showToast(translate('attendance_messages.location_required'));
           }
-          if (response.statusCode == 401) {
-            Get.offAll(LoginScreen());
-            return;
-          }
-          setState(() {
-            EasyLoading.dismiss(animation: true);
-            isLoading = false;
-            showDialog(
-              context: context,
-              builder: (context) {
-                return Dialog(
-                  child: CustomAlertDialog(response.message),
-                );
-              },
-            );
-          });
+          return;
         }
+        final response = await provider.checkOutAttendance();
+        isEnabled = true;
+        if (!mounted) return;
+        if (response.statusCode == 401) {
+          Get.offAll(LoginScreen());
+          return;
+        }
+        EasyLoading.dismiss(animation: true);
+        showDialog(
+          context: context,
+          builder: (context) {
+            return Dialog(
+              child: CustomAlertDialog(response.message),
+            );
+          },
+        );
       } catch (e) {
         if (kDebugMode) debugPrint(e.toString());
         final message = e.toString();
         final extra =
             await provider.buildWorkspaceDistanceInfoIfNeeded(message);
-        setState(() {
-          EasyLoading.dismiss(animation: true);
-          isLoading = false;
-          showDialog(
-            context: context,
-            builder: (context) {
-              return Dialog(
-                child: CustomAlertDialog(
-                    extra == null ? message : '$message\n\n$extra'),
-              );
-            },
-          );
-        });
+        if (!mounted) return;
+        EasyLoading.dismiss(animation: true);
+        showDialog(
+          context: context,
+          builder: (context) {
+            return Dialog(
+              child: CustomAlertDialog(
+                  extra == null ? message : '$message\n\n$extra'),
+            );
+          },
+        );
+      } finally {
+        // Always clear the overlay: 401, missing GPS, closed screen or error.
+        EasyLoading.dismiss(animation: true);
+        isLoading = false;
+        if (mounted) setState(() {});
       }
     } else {
       showToast(translate('alerts.please_login_first'));
@@ -303,6 +310,7 @@ class HomeScreenState extends State<HomeScreen> {
         await FlashViewPresenter.showPending(context);
       }
       unawaited(AttendancePopupVideoPresenter.precacheActiveVideos());
+      unawaited(PresenceTrackerService.instance.refresh(prompt: true));
       return 'loaded';
     } catch (_) {
       if (mounted && !_dashboardLoadFailed) {

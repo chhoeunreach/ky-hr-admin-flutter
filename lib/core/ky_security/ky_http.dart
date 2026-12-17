@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:cnattendance/core/ky_security/ky_security_manager.dart';
+import 'package:cnattendance/core/session/session_cleared_handler.dart';
 import 'package:crypto/crypto.dart';
 import 'package:cnattendance/core/ky_security/ky_certificate_pinning.dart';
 import 'package:http/http.dart' as http;
@@ -181,6 +182,7 @@ class KyHttp {
           (request.headers['Authorization'] ?? '').startsWith('Bearer '),
     ).send(request);
     KySecurityManager.shared.handleProtectedApiStatus(response.statusCode);
+    SessionClearedHandler.inspect(response.statusCode, response.headers);
     return response;
   }
 
@@ -228,6 +230,8 @@ class KyHttp {
       final streamedResponse = await response;
       KySecurityManager.shared
           .handleProtectedApiStatus(streamedResponse.statusCode);
+      SessionClearedHandler.inspect(
+          streamedResponse.statusCode, streamedResponse.headers);
       return streamedResponse;
     } on KySecurityAccessException catch (error) {
       return _streamDenied(request.url, error);
@@ -359,6 +363,7 @@ class KyHttp {
         _ => throw UnsupportedError('Unsupported HTTP method: $method'),
       };
       KySecurityManager.shared.handleProtectedApiStatus(response.statusCode);
+      SessionClearedHandler.inspect(response.statusCode, response.headers);
       return response;
     } on KySecurityAccessException catch (error) {
       return http.Response(

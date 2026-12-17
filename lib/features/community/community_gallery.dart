@@ -7,7 +7,7 @@ import 'package:image_picker_platform_interface/image_picker_platform_interface.
 
 /// Uses the native photo library for media; document uploads use FilePicker.
 Future<List<PlatformFile>> pickCommunityGalleryMedia(String type,
-    {bool multipleImages = true}) async {
+    {bool multipleImages = true, int? limit}) async {
   final implementation = ImagePickerPlatform.instance;
   if (implementation is ImagePickerAndroid) {
     // This plugin version otherwise uses ACTION_GET_CONTENT (the Files UI).
@@ -27,7 +27,12 @@ Future<List<PlatformFile>> pickCommunityGalleryMedia(String type,
     }
     selected = video == null ? [] : [video];
   } else if (multipleImages) {
-    selected = await picker.pickMultiImage(requestFullMetadata: false);
+    selected = await picker.pickMultiImage(
+        requestFullMetadata: false,
+        limit: limit != null && limit > 1 ? limit : null);
+    if (limit != null && selected.length > limit) {
+      selected.removeRange(limit, selected.length);
+    }
   } else {
     final image = await picker.pickImage(
         source: ImageSource.gallery, requestFullMetadata: false);

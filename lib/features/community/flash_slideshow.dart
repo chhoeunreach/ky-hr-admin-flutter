@@ -40,7 +40,18 @@ class _FlashSlideshowState extends State<FlashSlideshow> {
     }
   }
 
+  @override
+  void didUpdateWidget(covariant FlashSlideshow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.images.length != widget.images.length) {
+      final count = widget.images.length;
+      _index = count == 0 ? 0 : _index.clamp(0, count - 1);
+      _syncTimer();
+    }
+  }
+
   void _advance(int offset, {bool manual = false}) {
+    if (widget.images.isEmpty) return;
     setState(() {
       _index = (_index + offset) % widget.images.length;
       if (manual) _playing = false;

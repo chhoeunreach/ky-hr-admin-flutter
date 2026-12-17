@@ -223,4 +223,12 @@ class EditTadaController extends GetxController {
       throw Exception('Could not launch $_url');
     }
   }
+
+  @override
+  void onClose() {
+    titleController.dispose();
+    descriptionController.dispose();
+    expensesController.dispose();
+    super.onClose();
+  }
 }

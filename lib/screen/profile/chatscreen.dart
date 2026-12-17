@@ -12,6 +12,7 @@ import 'package:cnattendance/widget/chat/chat_voice_bubble.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_translate/flutter_translate.dart';
 import 'package:get/get.dart';
+import 'package:cnattendance/utils/constant.dart';
 import 'package:intl/intl.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
 import 'package:cnattendance/widgets/app_cached_image.dart';
@@ -159,6 +160,18 @@ class ChatScreen extends StatelessWidget {
           iconColor: colors.accent,
           onPressed: () => _showBackgroundOptions(model),
         ),
+        Obx(() => _HeaderActionButton(
+              icon: model.isHostBlocked.value
+                  ? Icons.lock_open_rounded
+                  : Icons.block_rounded,
+              iconColor: colors.accent,
+              tooltip: translate(model.isHostBlocked.value
+                  ? 'chat_block.unblock'
+                  : 'chat_block.block'),
+              onPressed: model.isBlockBusy.value
+                  ? null
+                  : () => _confirmBlockToggle(model),
+            )),
         _HeaderActionButton(
           icon: Icons.call_rounded,
           iconColor: colors.accent,
@@ -547,8 +560,85 @@ class ChatScreen extends StatelessWidget {
               ),
             ),
           ),
-          ChatComposerWidget(model: model),
+          Obx(() => model.isHostBlocked.value
+              ? _BlockedBanner(
+                  name: model.host.value,
+                  colors: colors,
+                  onUnblock: model.isBlockBusy.value
+                      ? null
+                      : () => _confirmBlockToggle(model),
+                )
+              : ChatComposerWidget(model: model)),
         ],
+      ),
+    );
+  }
+
+  Future<void> _confirmBlockToggle(ChatController model) async {
+    final blocking = !model.isHostBlocked.value;
+    final name = model.host.value;
+    final confirmed = await Get.dialog<bool>(AlertDialog(
+      title: Text(translate(
+              blocking ? 'chat_block.block_title' : 'chat_block.unblock_title')
+          .replaceAll('{name}', name)),
+      content: Text(translate(blocking
+          ? 'chat_block.block_message'
+          : 'chat_block.unblock_message')),
+      actions: [
+        TextButton(
+          onPressed: () => Get.back(result: false),
+          child: Text(translate('chat_block.cancel')),
+        ),
+        TextButton(
+          onPressed: () => Get.back(result: true),
+          child: Text(
+              translate(blocking ? 'chat_block.block' : 'chat_block.unblock')),
+        ),
+      ],
+    ));
+    if (confirmed != true) return;
+    final error = await model.toggleBlockHost();
+    showToast(error ??
+        translate(blocking ? 'chat_block.blocked' : 'chat_block.unblocked'));
+  }
+}
+
+/// Shown instead of the composer while the other person is blocked.
+class _BlockedBanner extends StatelessWidget {
+  const _BlockedBanner({
+    required this.name,
+    required this.colors,
+    required this.onUnblock,
+  });
+
+  final String name;
+  final _PersonalChatPalette colors;
+  final VoidCallback? onUnblock;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Container(
+        width: double.infinity,
+        color: colors.surface,
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+        child: Row(
+          children: [
+            Icon(Icons.block_rounded, color: colors.muted, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                translate('chat_block.banner').replaceAll('{name}', name),
+                style: TextStyle(color: colors.muted, fontSize: 13),
+              ),
+            ),
+            TextButton(
+              onPressed: onUnblock,
+              child: Text(translate('chat_block.unblock')),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -770,17 +860,20 @@ class _ChatActionTile extends StatelessWidget {
 class _HeaderActionButton extends StatelessWidget {
   final IconData icon;
   final Color iconColor;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
+  final String? tooltip;
 
   const _HeaderActionButton({
     required this.icon,
     required this.iconColor,
     required this.onPressed,
+    this.tooltip,
   });
 
   @override
   Widget build(BuildContext context) {
     return IconButton(
+      tooltip: tooltip,
       constraints: const BoxConstraints.tightFor(width: 42, height: 42),
       padding: EdgeInsets.zero,
       onPressed: onPressed,

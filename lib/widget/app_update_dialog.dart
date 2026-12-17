@@ -27,7 +27,8 @@ class AppUpdateDialog extends StatelessWidget {
 
   Future<void> _launchDownload() async {
     try {
-      await launchUrl(appUpdateDownloadUri(downloadUrl),
+      await launchUrl(
+          await resolveAppUpdateLaunchUri(appUpdateDownloadUri(downloadUrl)),
           mode: LaunchMode.externalApplication);
     } catch (error) {
       if (kDebugMode)

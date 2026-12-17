@@ -9,6 +9,7 @@ import 'package:cnattendance/model/group_chat_message.dart';
 import 'package:cnattendance/provider/chatbadgecontroller.dart';
 import 'package:cnattendance/repositories/group_chat_repository.dart';
 import 'package:cnattendance/services/voice_recorder_service.dart';
+import 'package:cnattendance/services/realtime_event_service.dart';
 import 'package:cnattendance/utils/constant.dart';
 import 'package:cnattendance/utils/chat_background_store.dart';
 import 'package:flutter/cupertino.dart';
@@ -19,6 +20,7 @@ class GroupChatController extends GetxController {
   final VoiceRecorderService _voiceRecorderService = VoiceRecorderService();
   Timer? _recordingTimer;
   Timer? _messagesRefreshTimer;
+  StreamSubscription<Map<String, dynamic>>? _realtimeSubscription;
   VoiceRecordingResult? _pendingVoiceRecording;
   bool _refreshingMessages = false;
   final Set<int> _readWritesInFlight = {};
@@ -91,9 +93,25 @@ class GroupChatController extends GetxController {
       await loadBackground(groupId);
       final messages = await _repository.getMessages(groupId);
       chatMessages.value = messages;
+      await _realtimeSubscription?.cancel();
+      _realtimeSubscription =
+          RealtimeEventService.instance.events.listen((event) {
+        if (event['_event'] == 'ChatMessageChanged' &&
+            event['kind'] == 'group' &&
+            int.tryParse('${event['thread_id']}') == groupId) {
+          _refreshMessages(groupId);
+        }
+      });
+      try {
+        await RealtimeEventService.instance
+            .subscribe('private-chat.group.$groupId');
+      } catch (error) {
+        debugPrint(
+            '[GROUP_CHAT] realtime unavailable; polling remains active: $error');
+      }
       _messagesRefreshTimer?.cancel();
       _messagesRefreshTimer = Timer.periodic(
-        const Duration(seconds: 10),
+        const Duration(seconds: 30),
         (_) => _refreshMessages(groupId),
       );
       await ChatBadgeController.ensureRegistered()
@@ -597,6 +615,11 @@ class GroupChatController extends GetxController {
   void onClose() {
     _stopRecordingTimer();
     _messagesRefreshTimer?.cancel();
+    _realtimeSubscription?.cancel();
+    if (currentGroupId.value > 0) {
+      RealtimeEventService.instance
+          .unsubscribe('private-chat.group.${currentGroupId.value}');
+    }
     _readWritesInFlight.clear();
     _locallyMarkedRead.clear();
     if (isRecording.value) {

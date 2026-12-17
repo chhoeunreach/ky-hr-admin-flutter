@@ -10,10 +10,22 @@ import 'package:flutter_translate/flutter_translate.dart';
 import 'package:get/get.dart';
 import 'package:cnattendance/core/theme/app_colors.dart';
 
-class CreateComplainScreen extends StatelessWidget {
+class CreateComplainScreen extends StatefulWidget {
+  @override
+  State<CreateComplainScreen> createState() => _CreateComplainScreenState();
+}
+
+class _CreateComplainScreenState extends State<CreateComplainScreen> {
   final subject = TextEditingController();
   final message = TextEditingController();
   final _formKey = GlobalKey<FormState>();
+
+  @override
+  void dispose() {
+    subject.dispose();
+    message.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

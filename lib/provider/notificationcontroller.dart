@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cnattendance/data/source/datastore/preferences.dart';
@@ -5,6 +6,7 @@ import 'package:cnattendance/data/source/network/model/notification/Notifiaction
 import 'package:cnattendance/data/source/network/model/notification/NotificationResponse.dart';
 import 'package:cnattendance/utils/constant.dart';
 import 'package:cnattendance/utils/app_badge_sync.dart';
+import 'package:cnattendance/services/realtime_event_service.dart';
 import 'package:cnattendance/utils/notification_history.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:get/get.dart';
@@ -26,6 +28,8 @@ class NotificationController extends GetxController {
   final unreadCount = 0.obs;
   late ScrollController controller;
   Future<void>? _refreshInFlight;
+  StreamSubscription<Map<String, dynamic>>? _realtimeSubscription;
+  Timer? _notificationFallbackTimer;
 
   List<Not.Notification> get notificationList {
     return [..._notificationList];
@@ -300,11 +304,37 @@ class NotificationController extends GetxController {
   @override
   void onReady() {
     refreshNotifications();
+    unawaited(_startRealtimeNotifications());
     super.onReady();
+  }
+
+  Future<void> _startRealtimeNotifications() async {
+    final userId = await Preferences().getUserId();
+    _realtimeSubscription =
+        RealtimeEventService.instance.events.listen((event) {
+      if (event['_event'] == 'CompanyNotificationChanged' ||
+          (event['_event'] == 'UserNotificationChanged' &&
+              int.tryParse('${event['user_id']}') == userId)) {
+        refreshNotifications();
+      }
+    });
+    try {
+      await RealtimeEventService.instance.connect();
+    } catch (error) {
+      debugPrint(
+          '[NOTIFICATION] realtime unavailable; periodic refresh remains active: $error');
+    }
+    _notificationFallbackTimer?.cancel();
+    _notificationFallbackTimer = Timer.periodic(
+      const Duration(seconds: 90),
+      (_) => refreshNotifications(),
+    );
   }
 
   @override
   void onClose() {
+    _notificationFallbackTimer?.cancel();
+    _realtimeSubscription?.cancel();
     controller.removeListener(_loadMore);
     controller.dispose();
     super.onClose();
