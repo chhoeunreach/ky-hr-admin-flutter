@@ -235,6 +235,46 @@ void main() {
     expect(find.text('Hello team'), findsNothing);
   });
 
+  testWidgets('blocking an author removes their posts and can be undone',
+      (tester) async {
+    final api = FakeCommunityApi()
+      ..responses['GET social-feed?page=1'] = {
+        'data': [
+          {
+            ...postFixture(),
+            'author': {'id': 7, 'name': 'Dara'},
+            'can_block': true,
+          },
+        ],
+        'next_page_url': null
+      }
+      ..responses['GET social-blocked-users'] = {
+        'data': [
+          {'id': 7, 'name': 'Dara', 'avatar': null, 'department': 'Sales'},
+        ],
+      };
+    await tester.pumpWidget(
+        app(SocialFeedScreen(api: api), {'social_feed.view': '1'}));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Block user'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Block'));
+    await tester.pumpAndSettle();
+    expect(api.calls, contains('POST social-users/7/block'));
+    expect(find.text('Hello team'), findsNothing);
+
+    await tester.tap(find.byTooltip('Blocked people'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dara'), findsOneWidget);
+    await tester.tap(find.text('Unblock'));
+    await tester.pumpAndSettle();
+    expect(api.calls, contains('DELETE social-users/7/block'));
+    expect(find.text('Dara'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('notifications load, mark read and open the referenced post',
       (tester) async {
     final api = FakeCommunityApi()

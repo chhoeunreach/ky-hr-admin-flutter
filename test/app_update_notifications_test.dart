@@ -1,3 +1,4 @@
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:cnattendance/screen/general/generalscreen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -92,6 +93,16 @@ void main() {
     Localization.load({
       'app_update': {'update_now': 'Update Now'},
     });
+    // A sideloaded APK keeps the server link; store installs are covered in
+    // store_update_link_test.dart.
+    PackageInfo.setMockInitialValues(
+      appName: 'KY CHECKIN',
+      packageName: 'com.kneayerng.hrms',
+      version: '13.4',
+      buildNumber: '1',
+      buildSignature: '',
+      installerStore: null,
+    );
     const channel = MethodChannel('plugins.flutter.io/url_launcher');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;

@@ -78,7 +78,8 @@ class _GeneralScreenState extends State<GeneralScreen> {
 
   Future<void> _openDownload(Uri uri) async {
     try {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+      await launchUrl(await resolveAppUpdateLaunchUri(uri),
+          mode: LaunchMode.externalApplication);
     } catch (error) {
       if (kDebugMode)
         debugPrint('General: failed to launch external URL: $error');

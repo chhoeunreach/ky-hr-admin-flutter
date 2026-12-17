@@ -1,4 +1,25 @@
 {
+  "chat_block": {
+    "block": "Block",
+    "unblock": "ឈប់ Block",
+    "cancel": "បោះបង់",
+    "block_title": "Block {name}?",
+    "unblock_title": "ឈប់ Block {name}?",
+    "block_message": "អ្នកនឹងលែងឃើញសារថ្មី ការបង្ហោះ មតិ ឬ Story របស់គាត់ ហើយក៏លែងទទួលការជូនដំណឹង chat ពីគាត់ដែរ។ គាត់មិនដឹងថាអ្នកបាន Block គាត់ទេ។",
+    "unblock_message": "អ្នកនឹងឃើញសារថ្មីរបស់គាត់វិញ។ សារដែលគាត់ផ្ញើពេលកំពុងត្រូវ Block នៅតែលាក់។",
+    "blocked": "បាន Block អ្នកប្រើនេះហើយ។",
+    "unblocked": "បានឈប់ Block អ្នកប្រើនេះហើយ។",
+    "banner": "អ្នកបាន Block {name}។ អ្នកមិនអាចផ្ញើ ឬទទួលសារថ្មីបានទេ។"
+  },
+  "background_location": {
+    "title": "ទីតាំងនៅផ្ទៃខាងក្រោយ",
+    "delivery_message": "KY CHECKIN ប្រមូលទីតាំងរបស់អ្នក ដើម្បីតាមដានការដឹកជញ្ជូនដែលកំពុងដំណើរការ និងចែករំលែកផ្លូវផ្ទាល់ជាមួយអ្នកគ្រប់គ្រងដែលមានសិទ្ធិ ទោះបីជា app ត្រូវបានបិទ ឬមិនកំពុងប្រើក៏ដោយ។ ការតាមដានបញ្ឈប់ពេលអ្នកបញ្ចប់ការដឹកជញ្ជូន។",
+    "branch_route_message": "KY CHECKIN ប្រមូលទីតាំងរបស់អ្នក ដើម្បីកត់ត្រាផ្លូវចុះសាខា និងចែករំលែកវាជាមួយអ្នកគ្រប់គ្រងដែលមានសិទ្ធិ ទោះបីជា app ត្រូវបានបិទ ឬមិនកំពុងប្រើក៏ដោយ។ ការតាមដានបញ្ឈប់ពេលអ្នកបញ្ចប់ផ្លូវ។",
+    "notification_note": "Notification មួយនឹងបង្ហាញជាប់ ពេលកំពុងតាមដាន។",
+    "settings_hint": "នៅផ្ទាំងបន្ទាប់ សូមជ្រើស “Allow all the time”។ អ្នកអាចប្ដូរវាពេលណាក៏បានក្នុង Settings ទូរស័ព្ទ។",
+    "decline": "ទេ អរគុណ",
+    "accept": "បន្ត"
+  },
   "presence_tracking": {
     "work_window_required": "អ្នកអាចផ្ញើទីតាំងបានតែពេលបានស្កេនចូល និងកំពុងស្ថិតក្នុងម៉ោងវេនដែលបានកំណត់។",
     "status_inside": "ស្ថានភាពទីតាំងការងារ៖ ស្ថិតក្នុងរង្វង់។",
@@ -1176,6 +1197,14 @@
     "close": "បិទ"
   },
   "community": {
+    "block_user": "បិទអ្នកប្រើ (Block)",
+    "block": "Block",
+    "user_blocked": "បាន Block អ្នកប្រើនេះហើយ។",
+    "user_unblocked": "បានឈប់ Block អ្នកប្រើនេះហើយ។",
+    "unblock": "ឈប់ Block",
+    "blocked_people": "អ្នកដែលបាន Block",
+    "you_have_not_blocked_anyone": "អ្នកមិនទាន់បាន Block នរណាម្នាក់ទេ។",
+    "you_will_no_longer_see_their_posts_comments_or_stories_they_are_not_notified_you_can_unblock_them_in_blocked_people": "អ្នកនឹងលែងឃើញការបង្ហោះ មតិ ឬ Story របស់គាត់ទៀតហើយ។ គាត់មិនទទួលបានការជូនដំណឹងទេ។ អ្នកអាចឈប់ Block វិញនៅក្នុង «អ្នកដែលបាន Block»។",
     "download_offline": "ទាញទុកមើលក្រៅបណ្ដាញ",
     "ready_offline": "មើលក្រៅបណ្ដាញបាន",
     "downloading": "កំពុងទាញយក",

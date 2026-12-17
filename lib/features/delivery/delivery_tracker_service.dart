@@ -1,4 +1,5 @@
 import 'package:cnattendance/features/attendance/presence_tracker_service.dart';
+import 'package:cnattendance/features/location/background_location_disclosure.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -91,23 +92,20 @@ class DeliveryTrackerService {
     }
 
     if (promptForPermissions &&
-        Platform.isIOS &&
+        (Platform.isIOS || Platform.isAndroid) &&
         permission != LocationPermission.always) {
-      final alwaysPermission = await Permission.locationAlways.request();
+      // Google Play requires this disclosure before the background prompt.
+      final disclosed = await showBackgroundLocationDisclosure(
+          BackgroundLocationPurpose.delivery);
+      final alwaysPermission = disclosed
+          ? await Permission.locationAlways.request()
+          : PermissionStatus.denied;
       if (alwaysPermission.isGranted) {
         permission = LocationPermission.always;
       } else {
-        trackingError.value =
-            'បើចង់ឱ្យ tracking បន្តពេលបិទ app សូមអនុញ្ញាត Location: Always ក្នុង Settings។';
-      }
-    }
-    if (promptForPermissions &&
-        Platform.isAndroid &&
-        permission != LocationPermission.always) {
-      final backgroundPermission = await Permission.locationAlways.request();
-      if (!backgroundPermission.isGranted) {
-        trackingError.value =
-            'បើចង់ឱ្យ tracking បន្តពេលប្ដូរ app សូមអនុញ្ញាត Location: Allow all the time។';
+        trackingError.value = Platform.isIOS
+            ? 'បើចង់ឱ្យ tracking បន្តពេលបិទ app សូមអនុញ្ញាត Location: Always ក្នុង Settings។'
+            : 'បើចង់ឱ្យ tracking បន្តពេលប្ដូរ app សូមអនុញ្ញាត Location: Allow all the time។';
       }
     }
 

@@ -1,3 +1,6 @@
+import 'package:cnattendance/features/community/community_api.dart'
+    show communityError;
+import 'package:cnattendance/services/user_block_service.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -24,6 +27,19 @@ import 'package:uuid/uuid.dart';
 import 'package:http/http.dart' as http;
 import 'package:cnattendance/core/ky_security/ky_http.dart';
 
+/// Hides what [hostUsername] sent after [blockedAt]; earlier history stays.
+List<Chat> visibleChatMessages(
+    List<Chat> messages, String hostUsername, DateTime? blockedAt) {
+  if (blockedAt == null) return messages;
+  final host = hostUsername.trim().toLowerCase();
+  return [
+    for (final message in messages)
+      if (message.sender.trim().toLowerCase() != host ||
+          !message.dateTime.isAfter(blockedAt))
+        message,
+  ];
+}
+
 class ChatController extends GetxController {
   var host = "".obs;
   var hostUsername = "";
@@ -49,9 +65,16 @@ class ChatController extends GetxController {
   var hasPendingVoiceRecording = false.obs;
   var backgroundPath = "".obs;
 
+  /// Whether the signed-in user blocked [hostUsername]. While blocked, new
+  /// messages from the host are hidden and nothing can be sent.
+  final isHostBlocked = false.obs;
+  final isBlockBusy = false.obs;
+  List<Chat> _allMessages = const [];
+
   Preferences pref = Preferences();
 
   Future<bool> _allowsChatFunction(String ability) async {
+    if (ability == 'send_employee_chat' && isHostBlocked.value) return false;
     final features = await pref.getFeatures();
     if (features['chat'] == '1' && features[ability] == '1') return true;
     showToast('You do not have permission to use this chat function.');
@@ -65,6 +88,12 @@ class ChatController extends GetxController {
     hostUsername = Get.arguments["username"];
     hostEmployeeId = Get.arguments["employeeId"]?.toString() ?? "";
     currentUsername = await pref.getUsername();
+    // The screen may have closed while waiting; never attach after onClose.
+    if (isClosed) return;
+    UserBlockService.instance.blocked.addListener(_onBlockListChanged);
+    await UserBlockService.instance.ensureLoaded(currentUsername);
+    if (isClosed) return;
+    _onBlockListChanged();
 
     await setConversationDetail(hostUsername, currentUsername);
     await ChatBadgeController.ensureRegistered().setActiveConversation(convoId);
@@ -466,7 +495,8 @@ class ChatController extends GetxController {
         }
 
         chatDb.sort((a, b) => a.dateTime.compareTo(b.dateTime));
-        chatList.value = chatDb;
+        _allMessages = chatDb;
+        _publishMessages();
 
         Future.delayed(Duration(milliseconds: 500)).then((_) {
           if (!scrollController.hasClients) {
@@ -765,8 +795,41 @@ class ChatController extends GetxController {
     return "https://www.google.com/maps/search/?api=1&query=$latitude,$longitude";
   }
 
+  void _onBlockListChanged() {
+    isHostBlocked.value =
+        UserBlockService.instance.isBlockedUsername(hostUsername);
+    _publishMessages();
+  }
+
+  void _publishMessages() {
+    chatList.value = visibleChatMessages(_allMessages, hostUsername,
+        UserBlockService.instance.byUsername(hostUsername)?.blockedAt);
+  }
+
+  /// Blocks or unblocks the host. Returns an error message on failure.
+  Future<String?> toggleBlockHost() async {
+    if (isBlockBusy.value) return null;
+    isBlockBusy.value = true;
+    try {
+      final blocked = UserBlockService.instance.byUsername(hostUsername);
+      if (blocked != null) {
+        await UserBlockService.instance.unblock(blocked.id);
+      } else {
+        // Chat identifies people by username; the employeeId argument can be
+        // an employee code rather than a user id.
+        await UserBlockService.instance.block(username: hostUsername);
+      }
+      return null;
+    } catch (error) {
+      return communityError(error);
+    } finally {
+      isBlockBusy.value = false;
+    }
+  }
+
   @override
   void onClose() {
+    UserBlockService.instance.blocked.removeListener(_onBlockListChanged);
     _seenWritesInFlight.clear();
     _locallyMarkedSeen.clear();
     ChatBadgeController.ensureRegistered().clearActiveConversation(convoId);

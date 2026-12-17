@@ -46,7 +46,7 @@
 	<key>NFCReaderUsageDescription</key>
 	<string>KY CHECKIN uses NFC to scan tags and sync them with the server.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>KY CHECKIN uses the camera to scan QR codes and support facial recognition.</string>
+	<string>KY CHECKIN uses the camera to scan QR codes, take attendance selfies and face check-in photos, and take photos or videos to share in posts, stories and chat.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>KY CHECKIN uses Face ID to help you check in and check out securely.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
